@@ -70,7 +70,14 @@ conexiones de cada mano detectada. La primera ejecución descarga automáticamen
 modelo `hand_landmarker.task`. Esta etapa todavía no traduce señas a palabras; sus
 landmarks serán la entrada para el modelo de aprendizaje posterior.
 
-### Instalación en CachyOS/Arch Linux
+### Instalación después de clonar el proyecto
+
+El entorno `.venv` no se comparte entre computadoras. En la nueva PC debes crear
+uno propio. El archivo `requirements.txt` contiene las dependencias del programa y
+`hand_landmarker.task` ya está incluido en el proyecto, por lo que no necesitas
+descargarlo manualmente.
+
+### CachyOS/Arch Linux
 
 Primero instala `pip` y los entornos virtuales con el gestor del sistema. Este paso
 requiere introducir la contraseña de tu usuario cuando `sudo` la solicite:
@@ -84,7 +91,7 @@ Después, desde la carpeta del proyecto, crea y activa un entorno virtual:
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install opencv-python mediapipe
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
 Si MediaPipe muestra `No matching distribution found` porque tu Python es 3.14,
@@ -94,7 +101,7 @@ instala y utiliza Python 3.13:
 sudo pacman -S --needed python313
 /usr/bin/python3.13 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install opencv-python mediapipe
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
 ### Ejecución
