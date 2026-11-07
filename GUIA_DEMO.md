@@ -1,0 +1,333 @@
+# Guía de instalación y demostración
+
+Todo lo necesario para presentar la demo **partiendo de dos laptops sin nada instalado**.
+Está escrita para Windows 10/11; al final hay notas para Linux.
+
+> **Estado de la demo (7 nov 2026, Avance #1):** muestra la captura de puntos clave con
+> la cámara, su envío por la red local cliente–servidor y el análisis del tráfico con
+> Wireshark. El reconocimiento de señas, la voz y la página del oyente se agregan en las
+> siguientes etapas: **actualizar esta guía cuando entren**.
+
+---
+
+## 0. Qué hace falta
+
+| Equipo | Rol | Requisitos |
+|---|---|---|
+| **Laptop A** | Cliente de captura (usuario sordo) | Cámara web, Python 3.12 |
+| **Laptop B** | Servidor + Wireshark | Python 3.12, Wireshark |
+| **Celular** | Punto de acceso Wi-Fi (hace de router) y, opcional, ver la página de estado | Zona Wi-Fi activable |
+| Cable UTP (opcional) | Variante sin router: cable directo entre A y B | Cable T568B, las dos laptops con puerto Ethernet |
+
+**Tiempo estimado:** unos 30–40 minutos por laptop la primera vez, casi todo descargas
+(los paquetes de Python ocupan **unos 380 MB** por laptop).
+
+**Todo lo de las secciones 1 a 4 se hace con internet, en casa, antes del día de la
+demo.** El día de la presentación no hace falta internet: solo la red local.
+
+---
+
+## 1. Instalar los programas (en las dos laptops)
+
+Abrir **PowerShell** (no hace falta como administrador) y ejecutar:
+
+```powershell
+winget install -e --id Python.Python.3.12
+winget install -e --id Git.Git
+```
+
+Solo en la **Laptop B**, instalar Wireshark **con el instalador interactivo**:
+
+```powershell
+winget install -e --id WiresharkFoundation.Wireshark --interactive
+```
+
+En el instalador, **dejar marcada la opción "Install Npcap"** y aceptar su instalación.
+Sin Npcap, Wireshark abre pero no puede capturar. (Con la instalación silenciosa de
+winget, Npcap no se instala.) También se puede bajar de https://www.wireshark.org/download.html.
+
+**Cerrar PowerShell y abrir uno nuevo** para que reconozca los programas recién
+instalados. Verificar:
+
+```powershell
+py -3.12 --version     # Python 3.12.x
+git --version
+```
+
+> **No usar Python 3.14:** MediaPipe todavía no se puede instalar ahí. Si `py -3.12` dice
+> que no encuentra esa versión, la instalación de Python falló o no se cerró la terminal.
+
+Si `winget` no existe (Windows muy viejo), instalar a mano desde
+https://www.python.org/downloads/ (Python 3.12, marcar **"Add python.exe to PATH"**) y
+https://git-scm.com/download/win.
+
+---
+
+## 2. Descargar el proyecto (en las dos laptops)
+
+El repositorio es **privado**: la cuenta de GitHub que se use tiene que estar invitada
+como colaboradora en `WalterjDm/redesproyecto`.
+
+```powershell
+cd $HOME\Documents
+git clone https://github.com/WalterjDm/redesproyecto.git
+cd redesproyecto
+```
+
+La primera vez, Git abre el navegador para iniciar sesión en GitHub.
+
+**Alternativa sin Git:** en GitHub, con la sesión iniciada, botón **Code → Download ZIP**,
+y descomprimir. (Si se copia la carpeta de otra laptop, **no copiar `.venv`**: el entorno
+de Python no funciona en otra computadora.)
+
+---
+
+## 3. Crear el entorno de Python (en las dos laptops)
+
+Desde la carpeta `redesproyecto`:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install --upgrade pip
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+Todos los comandos de esta guía llaman a `.venv\Scripts\python` directamente, así que
+**no hace falta "activar" el entorno**. (En muchos Windows, `Activate.ps1` está bloqueado
+por la política de scripts; así se evita ese problema.)
+
+---
+
+## 4. Prueba en cada laptop por separado (con internet)
+
+### 4.1 Prueba sin cámara (las dos laptops)
+
+Los dos modelos de MediaPipe (`hand_landmarker.task` y `pose_landmarker_lite.task`)
+vienen en el repositorio. Si faltara alguno, el programa lo descarga la primera vez que
+corre, y eso sí necesita internet.
+
+En una terminal:
+
+```powershell
+.venv\Scripts\python servidor.py
+```
+
+En **otra** terminal, en la misma carpeta:
+
+```powershell
+.venv\Scripts\python captura.py --servidor 127.0.0.1 --simular --duracion 10
+```
+
+Debe verse en el servidor algo como:
+
+```
+Registrado: Estación A (rol sordo) desde 127.0.0.1:62211
+[Estación A 127.0.0.1:62211]  29.8 cuadros/s |   444.0 kbps | ... | perdidos 0
+```
+
+Si Windows muestra **"Firewall de Windows Defender bloqueó algunas características"**,
+marcar **Redes privadas** y pulsar **Permitir acceso**. Ver la sección 7 si se
+cerró esa ventana por error.
+
+Cerrar el servidor con `Ctrl+C`.
+
+Para verificar que estén los dos modelos:
+
+```powershell
+.venv\Scripts\python -c "import extractor as e; e.asegurar_modelo('hand_landmarker.task'); e.asegurar_modelo('pose_landmarker_lite.task'); print('modelos OK')"
+```
+
+### 4.2 Prueba con cámara (solo Laptop A)
+
+Revisar antes en **Configuración → Privacidad y seguridad → Cámara** que estén activadas
+"Acceso a la cámara" y **"Permitir que las aplicaciones de escritorio accedan a la
+cámara"**.
+
+Con el servidor corriendo en otra terminal:
+
+```powershell
+.venv\Scripts\python captura.py --servidor 127.0.0.1
+```
+
+Se abre una ventana con la imagen en espejo y los puntos de cuerpo y manos dibujados. Arriba
+debe decir `CONECTADO`. **`Esc` cierra la ventana.** El servidor debe mostrar ~30 cuadros/s.
+
+---
+
+## 5. Armar la red local (el día de la demo)
+
+### Opción recomendada: punto de acceso del celular
+
+La red Wi-Fi de UNITEC puede **bloquear el tráfico entre equipos** (aislamiento de
+clientes), así que en clase se usa el celular como router:
+
+1. Activar la **zona Wi-Fi / punto de acceso** del celular.
+2. Conectar **las dos laptops** a esa red. El tráfico entre ellas no consume datos
+   móviles.
+3. La red tiene que quedar como **privada**. Windows 11 suele marcar las redes nuevas
+   como **públicas** (Windows 10 pregunta si debe ser detectable: responder **Sí**).
+   Para comprobarlo, en PowerShell:
+   ```powershell
+   Get-NetConnectionProfile
+   ```
+   La columna `NetworkCategory` debe decir `Private`. Si dice `Public`, ir a
+   **Configuración → Red e Internet → Wi-Fi → (nombre de la red) → Tipo de perfil de red
+   → Privada**.
+
+### Alternativa: cable UTP directo (sin router)
+
+Las tarjetas de red actuales tienen **Auto-MDIX**, así que sirve un cable directo
+T568B–T568B. Sin router no hay DHCP: hay que poner **IP fija** en el adaptador Ethernet
+de cada laptop.
+
+**Configuración → Red e Internet → Ethernet → Asignación de IP → Editar → Manual → IPv4:**
+
+| | Laptop A | Laptop B |
+|---|---|---|
+| Dirección IP | `192.168.10.2` | `192.168.10.1` |
+| Máscara (longitud de prefijo) | `255.255.255.0` (24) | `255.255.255.0` (24) |
+| Puerta de enlace | (vacía) | (vacía) |
+
+Esta red también tiene que quedar como **privada** (mismo paso de arriba, en la sección
+Ethernet). Con cable directo, la IP del servidor es la del adaptador Ethernet
+(`192.168.10.1`), **no** la del Wi-Fi.
+
+### Verificar que las laptops se ven
+
+En las dos laptops:
+
+```powershell
+ipconfig
+```
+
+Las direcciones IPv4 del adaptador que se está usando deben compartir los tres primeros
+números (por ejemplo `192.168.43.15` y `192.168.43.87`).
+
+Desde la Laptop A:
+
+```powershell
+ping <IP de la Laptop B>
+```
+
+> **Si `ping` falla, la aplicación puede funcionar igual.** Windows bloquea por defecto
+> las respuestas de ping (ICMP) que llegan de otras computadoras, aunque permita el
+> puerto TCP del servidor. Para que el ping responda en la demo, en la **Laptop B**, en
+> PowerShell **como administrador**:
+> ```powershell
+> netsh advfirewall firewall add rule name="Ping entrante (demo)" dir=in action=allow protocol=icmpv4:8,any profile=private
+> ```
+
+---
+
+## 6. Guion de la demostración
+
+**Laptop B (servidor):**
+
+1. Abrir **Wireshark**, elegir la interfaz de la red de la demo (Wi-Fi o Ethernet) e
+   iniciar la captura. En la barra de filtro escribir:
+   ```
+   tcp.port == 8000
+   ```
+2. En PowerShell, desde la carpeta del proyecto:
+   ```powershell
+   .venv\Scripts\python servidor.py
+   ```
+   El servidor lista sus direcciones IPv4 y sugiere el comando para el cliente. **Usar la
+   IP de la red de la demo**; ignorar las marcadas como VirtualBox (`192.168.56.x`) o
+   autoasignadas (`169.254.x.x`).
+
+**Laptop A (captura):**
+
+3. Mostrar `ipconfig` y el `ping` a la Laptop B.
+4. Iniciar el cliente:
+   ```powershell
+   .venv\Scripts\python captura.py --servidor <IP de la Laptop B>
+   ```
+5. Hacer señas frente a la cámara: se ven los puntos dibujados y el estado `CONECTADO`,
+   con el número de secuencia y el RTT.
+
+**Mostrar en la Laptop B:**
+
+6. **Wireshark:**
+   - El *handshake* TCP: `SYN`, `SYN, ACK`, `ACK` hacia el puerto 8000.
+   - La petición `GET /ws` con `Upgrade: websocket` y la respuesta
+     **`101 Switching Protocols`**.
+   - Los mensajes WebSocket con el JSON de puntos clave (filtro `websocket`; clic en un
+     paquete → panel inferior).
+   - **Estadísticas → Conversaciones → TCP:** bytes y tasa de la conexión, para comparar
+     con lo que reporta el servidor (~400–450 kbps a 30 cuadros/s).
+7. **Página de estado:** en el navegador de la Laptop B o del celular, abrir
+   `http://<IP de la Laptop B>:8000/` (se actualiza cada segundo).
+8. **Falla de red:** desconectar el Wi-Fi de la Laptop A unos segundos. La ventana muestra
+   `SIN CONEXION`; al reconectar, el cliente restablece la conexión solo y el servidor
+   vuelve a registrar a la Estación A.
+
+Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
+
+---
+
+## 7. Problemas frecuentes
+
+| Síntoma | Causa probable | Solución |
+|---|---|---|
+| `No se pudo conectar a ws://...` (el cliente reintenta cada 2 s) | IP equivocada, servidor apagado o firewall | Revisar la IP con `ipconfig` en la Laptop B; que el servidor esté corriendo; ver las dos filas siguientes |
+| Funciona con `127.0.0.1` pero no desde la otra laptop | La red está como **pública** | Cambiarla a **privada** (sección 5) |
+| Sigue sin conectar con la red privada | Se pulsó **Cancelar** en la ventana del firewall: Windows creó una regla que **bloquea** Python | **Panel de control → Firewall de Windows Defender → Permitir una aplicación a través del Firewall → Cambiar la configuración**: marcar **Privada** en todas las entradas `python.exe`. O, como administrador: `netsh advfirewall firewall add rule name="Interprete de senas (TCP 8000)" dir=in action=allow protocol=TCP localport=8000 profile=private` (no anula una regla de bloqueo: si existe, hay que quitarla primero) |
+| `ping` falla pero la app conecta | Windows bloquea ICMP entrante | Normal; ver la nota de la sección 5 |
+| Las IP de las laptops no comparten los tres primeros números | Están en redes distintas (otro SSID, o un router repetidor que hace NAT) | Conectar las dos a la misma red |
+| `169.254.x.x` en el adaptador | No recibió IP (sin DHCP) | Con cable directo, poner IP fija (sección 5) |
+| `La cámara no entrega imágenes. ¿La está usando otro programa?` | Zoom, Teams, la app Cámara u **otro `captura.py` que quedó abierto** | Cerrar ese programa. En el Administrador de tareas, terminar los `python.exe` que sobren |
+| `No se pudo abrir la cámara` | Permisos de cámara o índice incorrecto | Revisar la privacidad de la cámara (sección 4.2) o probar `--camara 1` |
+| La cámara tarda ~30 s en abrir | Se cambió el orden de importación en el código | `extractor` debe importarse **antes** que `cv2` (ver comentario en `extractor.py`) |
+| `No matching distribution found for mediapipe` | Python 3.14 o un Python de 32 bits | Usar `py -3.12` (sección 1) y rehacer el entorno (sección 3) |
+| `No se pudo descargar ... .task` | Falta un modelo en la carpeta y no hay internet | Actualizar el repositorio (`git pull`) o correr la prueba 4.1 con internet |
+| Wireshark no muestra interfaces | Falta Npcap | Reinstalar Wireshark marcando "Install Npcap" (sección 1) |
+| El servidor reporta menos de 30 cuadros/s | Posiblemente poca luz (muchas cámaras alargan la exposición y bajan su tasa) o una laptop lenta | Mejorar la iluminación; si no basta, enviar a 15 con `--fps 15` |
+
+---
+
+## 8. Lista de control
+
+**Días antes (con internet), en cada laptop:**
+
+- [ ] Python 3.12 y Git instalados (`py -3.12 --version`, `git --version`)
+- [ ] Repositorio clonado y **actualizado** (`git pull`)
+- [ ] `.venv` creado y `requirements.txt` instalado
+- [ ] Prueba 4.1 sin cámara: ~30 cuadros/s y `modelos OK`
+- [ ] Firewall: Python permitido en redes privadas
+- [ ] Laptop A: prueba 4.2 con cámara
+- [ ] Laptop B: Wireshark con Npcap, ve las interfaces
+
+**Una vez, entre las dos laptops:**
+
+- [ ] Prueba completa por el punto de acceso del celular (secciones 5 y 6)
+
+**15 minutos antes de presentar:**
+
+- [ ] Celular con la zona Wi-Fi activa y batería
+- [ ] Las dos laptops conectadas a esa red, como **privada**
+- [ ] `ipconfig` en la Laptop B: anotar su IP
+- [ ] Cerrar Zoom, Teams, Cámara y cualquier `captura.py` viejo
+- [ ] Wireshark abierto con el filtro listo
+
+---
+
+## 9. Notas para Linux (CachyOS/Arch)
+
+No probado en esta guía: lo que sigue sale de la experiencia de Walter con el primer
+programa.
+
+```bash
+sudo pacman -S --needed python313 git
+git clone https://github.com/WalterjDm/redesproyecto.git && cd redesproyecto
+/usr/bin/python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python servidor.py
+```
+
+- En Wayland, el programa usa automáticamente el modo `xcb` de Qt; si la ventana no abre,
+  instalar `xorg-xwayland`.
+- Si el firewall está activo (`sudo ufw status`), abrir el puerto:
+  `sudo ufw allow 8000/tcp`.
+- Wireshark: `sudo pacman -S wireshark-qt`, agregar el usuario al grupo
+  (`sudo usermod -aG wireshark $USER`) y cerrar sesión para que tome efecto.
