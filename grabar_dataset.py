@@ -14,7 +14,9 @@ Teclas: Esc para salir antes de terminar (lo ya grabado se conserva).
 """
 
 import argparse
+import re
 import time
+import unicodedata
 from pathlib import Path
 
 # extractor va antes que cv2: define la variable que acelera la cámara en Windows.
@@ -25,6 +27,18 @@ import numpy as np
 
 CUADROS_POR_SECUENCIA = 30
 CARPETA_DATASET = Path(__file__).resolve().parent / "dataset"
+
+
+def normalizar_sena(nombre: str) -> str:
+    """'baño' → 'BANO', 'por favor' → 'POR_FAVOR'. El nombre es una carpeta que viaja
+    por Git entre Windows y Linux: sin tildes, eñes ni espacios se evitan problemas de
+    codificación, y OpenCV tampoco puede escribir esos caracteres en la ventana."""
+    sin_tildes = unicodedata.normalize("NFKD", nombre.strip().upper())
+    sin_tildes = "".join(c for c in sin_tildes if not unicodedata.combining(c))
+    limpio = re.sub(r"[^A-Z0-9]+", "_", sin_tildes).strip("_")
+    if not limpio:
+        raise SystemExit(f"Nombre de seña inválido: {nombre!r}")
+    return limpio
 
 
 def siguiente_indice(carpeta: Path) -> int:
@@ -45,7 +59,9 @@ def main():
     parser.add_argument("--camara", type=int, default=0)
     args = parser.parse_args()
 
-    sena = args.sena.strip().upper()
+    sena = normalizar_sena(args.sena)
+    if sena != args.sena:
+        print(f"La seña se guardará como {sena}")
     carpeta = CARPETA_DATASET / sena
     carpeta.mkdir(parents=True, exist_ok=True)
     inicio = siguiente_indice(carpeta)

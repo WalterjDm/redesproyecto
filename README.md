@@ -19,6 +19,7 @@ captura; solo viajan 258 números por cuadro.
 | `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Tiene modo `--simular` (sin cámara). |
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide cuadros/s, kbps y cuadros perdidos; página de estado en `/`. |
 | `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
+| `revisar_dataset.py` | Cuenta las secuencias útiles por seña y señala las que conviene volver a grabar. |
 | `hand_detection.py` | Primera prueba de detección de manos (solo dibuja; la reemplaza `captura.py`). |
 | `hand_landmarker.task`, `pose_landmarker_lite.task` | Modelos de MediaPipe. Si faltan, se descargan solos la primera vez. |
 
@@ -153,8 +154,17 @@ Cada secuencia son 30 cuadros (~1 s). Antes de cada una hay una cuenta regresiva
 Los archivos se guardan en `dataset/<SEÑA>/000.npy`, `001.npy`, … con forma
 `(30, 258)`. Si se vuelve a correr la misma seña, sigue numerando donde quedó.
 
-Consejos: buena luz, el torso y las dos manos dentro del cuadro, y variar un poco la
-posición y la velocidad entre secuencias.
+El nombre se normaliza (`baño` → `BANO`, `por favor` → `POR_FAVOR`) para que la carpeta
+no tenga tildes, eñes ni espacios.
+
+Para revisar lo grabado (cuántas secuencias útiles hay por seña y cuáles repetir):
+
+```bash
+python revisar_dataset.py
+```
+
+El procedimiento completo, con consejos y cómo compartir el dataset por Git, está en
+[`GUIA_DEMO.md`](GUIA_DEMO.md), sección 9.
 
 ## Mensaje de red
 

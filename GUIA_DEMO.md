@@ -6,7 +6,8 @@ Está escrita para Windows 10/11; al final hay notas para Linux.
 > **Estado de la demo (7 nov 2026, Avance #1):** muestra la captura de puntos clave con
 > la cámara, su envío por la red local cliente–servidor y el análisis del tráfico con
 > Wireshark. El reconocimiento de señas, la voz y la página del oyente se agregan en las
-> siguientes etapas: **actualizar esta guía cuando entren**.
+> siguientes etapas: **actualizar esta guía cuando entren**. Cómo grabar el dataset de
+> señas para el modelo está en la [sección 9](#9-grabar-el-dataset-de-señas).
 
 ---
 
@@ -312,7 +313,105 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 
 ---
 
-## 9. Notas para Linux (CachyOS/Arch)
+## 9. Grabar el dataset de señas
+
+No es parte de la demo: es el trabajo para la siguiente etapa. El modelo LSTM aprende de
+estas grabaciones, así que **su calidad decide qué tan bien se reconocerán las señas**.
+Se hace en cualquier laptop con cámara que tenga el proyecto instalado (secciones 1 a 4).
+
+### 9.1 Antes de grabar: ponerse de acuerdo
+
+- **El vocabulario.** La propuesta está en `interprete_redes.md` (sección 7.6). Confirmar
+  cada seña en un diccionario de LESHO antes de grabarla.
+- **Los nombres.** Todos los integrantes tienen que usar el mismo nombre para la misma
+  seña, o el modelo las tomará como señas distintas. El programa los normaliza solo:
+  `baño` se guarda como `BANO` y `por favor` como `POR_FAVOR`.
+- **La duración.** Cada secuencia son **30 cuadros, alrededor de 1 segundo**. Si una seña
+  no cabe en un segundo, avisar al equipo **antes** de grabar todo: hay que cambiar
+  `CUADROS_POR_SECUENCIA` en `grabar_dataset.py` (y la ventana que usará el modelo en el
+  servidor), y lo grabado con otra duración ya no sirve.
+
+### 9.2 Grabar
+
+```powershell
+.venv\Scripts\python grabar_dataset.py --sena HOLA
+```
+
+Qué pasa:
+
+1. Se abre la ventana de la cámara con los puntos dibujados.
+2. Texto **naranja** con cuenta regresiva (2 s): acomodarse en la posición inicial.
+3. Texto **rojo** `GRABANDO HOLA #n`: hacer la seña completa. Dura ~1 s.
+4. Se guarda `dataset\HOLA\000.npy` y vuelve a empezar la cuenta regresiva. Así hasta
+   completar las secuencias pedidas (30 por defecto, unos 2 minutos).
+
+`Esc` detiene la grabación; lo ya guardado se conserva. Si se vuelve a correr la misma
+seña, sigue numerando donde quedó.
+
+| Opción | Por defecto | Para qué |
+|---|---|---|
+| `--sena` | (obligatoria) | Nombre de la seña |
+| `--secuencias` | 30 | Cuántas grabar en esta tanda |
+| `--pausa` | 2 | Segundos de cuenta regresiva entre secuencias |
+| `--camara` | 0 | Índice de la cámara |
+
+Si en la consola aparece `(ojo: N cuadros sin manos)`, esa secuencia salió mal: anotarla
+para borrarla después.
+
+**Para que el modelo aprenda bien:**
+
+- **Buena luz** y fondo sin mucho movimiento. Con poca luz, la cámara puede bajar a
+  15 cuadros/s y la secuencia dura 2 s en vez de 1, distinta de lo que se envía en vivo.
+- **El torso y las dos manos dentro del cuadro** todo el tiempo.
+- **Empezar y terminar cada secuencia en la misma posición** (por ejemplo, manos abajo).
+- **Variar un poco** la distancia a la cámara, la posición y la velocidad entre
+  secuencias. Mejor aún: que **varias personas** graben la misma seña, para que el modelo
+  no aprenda solo las manos de una persona.
+- Si se graba en varias tandas, cuidar que las condiciones sean parecidas.
+
+### 9.3 Revisar lo grabado
+
+```powershell
+.venv\Scripts\python revisar_dataset.py
+```
+
+Muestra cuántas secuencias útiles tiene cada seña y cuáles conviene repetir:
+
+```
+Seña           Secuencias  Útiles  Sin manos (prom.)
+GRACIAS                13      10                18%   ← faltan 20
+HOLA                   30      30                10%
+
+Conviene borrar y volver a grabar estas 3:
+  GRACIAS/004.npy: sin manos en 67% de los cuadros
+  GRACIAS/007.npy: sin manos en 67% de los cuadros
+  GRACIAS/012.npy: forma (25, 258), se esperaba (30, 258)
+```
+
+Borrar esos archivos y volver a correr `grabar_dataset.py` con la misma seña para
+reponerlos. La meta es **unas 30 secuencias útiles por seña**.
+
+### 9.4 Compartir el dataset con el equipo
+
+El dataset viaja por el repositorio: cada secuencia ocupa ~31 KB, así que 15 señas × 30
+secuencias son unos 14 MB.
+
+```powershell
+git pull
+git add dataset
+git commit -m "Dataset: HOLA y GRACIAS (30 secuencias cada una)"
+git push
+```
+
+Hacer `git pull` **antes** de grabar y antes de subir. Si dos personas graban la misma seña
+sin haber traído antes lo del otro, las dos crean `000.npy`, `001.npy`, … y Git marca un
+conflicto al unir. Lo más simple es **repartirse las señas**; si dos personas graban la
+misma, que la segunda haga `git pull` primero, y así su numeración sigue donde quedó la
+otra.
+
+---
+
+## 10. Notas para Linux (CachyOS/Arch)
 
 No probado en esta guía: lo que sigue sale de la experiencia de Walter con el primer
 programa.
