@@ -16,9 +16,10 @@ import time
 from pathlib import Path
 from urllib.request import urlretrieve
 
-# En Linux con Wayland, OpenCV necesita el backend Qt xcb (lo encontró Walter).
-# En Windows esta variable no tiene efecto.
-os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+# La rueda de OpenCV instalada incluye Qt con el plugin xcb, pero no wayland.
+# En Linux se fuerza xcb aunque la sesión exporte QT_QPA_PLATFORM=wayland.
+if sys.platform.startswith("linux"):
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
 
 # En Windows, el backend de cámara por defecto (Media Foundation) tardaba ~30 s en abrir
 # la cámara por sus transformaciones por hardware; sin ellas abre en 0.3 s a 30 cuadros/s.

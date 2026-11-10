@@ -10,6 +10,9 @@ captura; solo viajan 258 números por cuadro.
 
 > **Para instalar todo desde cero y presentar la demo, seguir
 > [`GUIA_DEMO.md`](GUIA_DEMO.md).** Este README es la referencia de los programas.
+>
+> El procedimiento detallado para modificar el dataset y reentrenar está en
+> [`CAMBIOS_Y_DATASET.md`](CAMBIOS_Y_DATASET.md).
 
 ## Archivos
 
@@ -17,8 +20,10 @@ captura; solo viajan 258 números por cuadro.
 |---|---|
 | `extractor.py` | Detecta postura y manos con MediaPipe y arma el vector de 258 valores (postura 132, mano izquierda 63, mano derecha 63). |
 | `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Tiene modo `--simular` (sin cámara). |
-| `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide cuadros/s, kbps y cuadros perdidos; página de estado en `/`. |
+| `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM. |
 | `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
+| `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
+| `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |
 | `revisar_dataset.py` | Cuenta las secuencias útiles por seña y señala las que conviene volver a grabar. |
 | `hand_detection.py` | Primera prueba de detección de manos (solo dibuja; la reemplaza `captura.py`). |
 | `hand_landmarker.task`, `pose_landmarker_lite.task` | Modelos de MediaPipe. Si faltan, se descargan solos la primera vez. |
@@ -74,6 +79,15 @@ python captura.py --servidor 127.0.0.1 --simular  # sin cámara
 ```
 
 En la ventana de la cámara, `Esc` cierra el programa.
+
+Con el modelo entrenado, el servidor imprime cada seña aceptada:
+
+```text
+Seña detectada: HOLA | confianza: 96.7%
+```
+
+El modo `--simular` solo prueba la comunicación: genera vectores aleatorios y,
+por tanto, no debe producir una seña reconocida.
 
 ## Prueba en la red local (dos laptops)
 
@@ -144,6 +158,46 @@ Qué buscar:
 - **Estadísticas → Conversaciones → TCP** para ver bytes y tasa de la conexión.
 
 ## Grabar el dataset
+
+También se pueden importar videos que contengan una sola seña. El importador no
+modifica los videos originales y convierte cada ventana de 30 cuadros a los 258
+landmarks usados por el proyecto:
+
+```bash
+python importar_videos.py --origen /home/walter/LESHO --salida dataset
+python revisar_dataset.py
+```
+
+Para entrenar el primer modelo experimental:
+
+```bash
+python entrenar.py --epochs 40 --salida modelos
+```
+
+Si dos señas son demasiado parecidas, se puede excluir una sin borrar su carpeta.
+Por ejemplo, para la demo se excluye `SALUDO` y se conserva `HOLA`:
+
+```bash
+python entrenar.py --epochs 40 --salida modelos --excluir SALUDO
+```
+
+La precisión de validación será orientativa mientras varias ventanas provengan del
+mismo video. Antes de presentar resultados finales hay que añadir grabaciones propias
+y separar videos completos para validación.
+
+Por defecto usa ventanas separadas por 15 cuadros, guarda como máximo seis por
+video y descarta ventanas donde las manos no aparecen en al menos 70% de los
+cuadros. No se deben importar videos de diálogos u oraciones completas en esta etapa:
+el modelo actual aprende señas aisladas. Revisa las etiquetas generadas antes de
+entrenar y conserva algunos videos completos para validación, sin mezclar ventanas
+del mismo video entre entrenamiento y validación.
+
+Para comenzar con un vocabulario controlado, se puede usar `--solo`:
+
+```bash
+python importar_videos.py --origen /home/walter/LESHO --salida dataset \
+  --solo HOLA AYUDAR QUERER ENFERMO CAMINAR
+```
 
 ```bash
 python grabar_dataset.py --sena HOLA

@@ -1,7 +1,7 @@
-"""Servidor de inferencia — primera etapa (Avance #1).
+"""Servidor de inferencia — reconocimiento de señas por WebSocket.
 
-Escucha HTTP y WebSocket en el mismo puerto TCP. Todavía no reconoce señas:
-recibe los puntos clave del cliente de captura y mide la comunicación.
+Escucha HTTP y WebSocket en el mismo puerto TCP. Recibe puntos clave, mide la comunicación y clasifica ventanas de 30 cuadros
+con el modelo guardado en modelos/.
 
 Por cada cliente lleva:
   - cuadros recibidos y cuadros por segundo,
@@ -20,19 +20,25 @@ Página de estado: http://<IP-del-servidor>:8000/
 """
 
 import argparse
+import asyncio
 import json
 import socket
 import time
+from pathlib import Path
 
+import numpy as np
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
+
+from reconocimiento import Reconocedor, VentanaSena
 
 ACK_CADA = 30          # cuadros entre cada ack
 INTERVALO_REPORTE = 2  # segundos entre cada línea de estadísticas en consola
 
 app = FastAPI(title="Intérprete de señas — servidor")
 clientes: dict[str, dict] = {}
+reconocedor: Reconocedor | None = None
 
 
 def ip_salida() -> str | None:
@@ -93,6 +99,7 @@ def nuevas_estadisticas(rol: str, nombre: str, origen: str) -> dict:
         "ventana_bytes": 0,
         "fps": 0.0,
         "kbps": 0.0,
+        "ventana": None,
     }
 
 
@@ -141,6 +148,11 @@ async def conexion(ws: WebSocket):
         est = nuevas_estadisticas(
             registro.get("rol", "?"), registro.get("nombre", "sin nombre"), origen
         )
+        global reconocedor
+        if reconocedor is None:
+            reconocedor = Reconocedor(Path(__file__).resolve().parent / "modelos")
+        est["ventana"] = VentanaSena(reconocedor)
+        est["inferencia_lock"] = asyncio.Lock()
         clientes[clave] = est
         print(f"Registrado: {est['nombre']} (rol {est['rol']}) desde {origen}")
         await ws.send_text(json.dumps({"tipo": "bienvenida", "servidor": socket.gethostname()}))
@@ -152,11 +164,22 @@ async def conexion(ws: WebSocket):
                 continue
             seq = int(mensaje["seq"])
             registrar_cuadro(est, seq, len(texto.encode("utf-8")))
+            vector = np.asarray(
+                mensaje["pose"] + mensaje["mano_izq"] + mensaje["mano_der"],
+                dtype=np.float32,
+            )
+            # TensorFlow bloquea mientras predice; fuera del event loop evita que
+            # la inferencia reduzca la recepción de cuadros del WebSocket.
+            async with est["inferencia_lock"]:
+                resultado = await asyncio.to_thread(est["ventana"].agregar, vector)
+            if resultado is not None:
+                sena, confianza = resultado
+                print(f"Seña detectada: {sena} | confianza: {confianza:.1%}")
             if seq % ACK_CADA == 0:
                 await ws.send_text(json.dumps({"tipo": "ack", "seq": seq, "t": mensaje["t"]}))
     except WebSocketDisconnect:
         pass
-    except (json.JSONDecodeError, KeyError, ValueError) as error:
+    except (json.JSONDecodeError, KeyError, ValueError, RuntimeError) as error:
         print(f"Mensaje inválido desde {origen}: {error}")
         await ws.close(code=1003, reason="Mensaje inválido")
     finally:
