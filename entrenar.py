@@ -138,7 +138,8 @@ def main() -> None:
     except ImportError as error:
         raise SystemExit(
             "Falta TensorFlow. Instálalo con: "
-            ".venv/bin/python -m pip install -r requirements.txt"
+            "python -m pip install -r requirements.txt, con el Python del entorno "
+                "(.venv\\Scripts\\python en Windows, .venv/bin/python en Linux)"
         ) from error
 
     modelo = construir_modelo(len(senas))

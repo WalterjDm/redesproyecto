@@ -19,7 +19,8 @@ class Reconocedor:
         except ImportError as error:
             raise RuntimeError(
                 "No se pudo cargar TensorFlow. Ejecuta: "
-                ".venv/bin/python -m pip install -r requirements.txt"
+                "python -m pip install -r requirements.txt, con el Python del entorno "
+                "(.venv\\Scripts\\python en Windows, .venv/bin/python en Linux)"
             ) from error
 
         modelo = carpeta / "mejor_modelo.keras"

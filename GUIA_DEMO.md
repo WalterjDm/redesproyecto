@@ -3,10 +3,12 @@
 Todo lo necesario para presentar la demo **partiendo de dos laptops sin nada instalado**.
 Está escrita para Windows 10/11; al final hay notas para Linux.
 
-> **Estado de la demo (7 nov 2026, Avance #1):** muestra la captura de puntos clave con
-> la cámara, su envío por la red local cliente–servidor y el análisis del tráfico con
-> Wireshark. El reconocimiento de señas, la voz y la página del oyente se agregan en las
-> siguientes etapas: **actualizar esta guía cuando entren**. Cómo grabar el dataset de
+> **Estado de la demo (9 nov 2026):** muestra la captura de puntos clave con la cámara,
+> su envío por la red local cliente–servidor, el análisis del tráfico con Wireshark y el
+> **reconocimiento de 8 señas** con el modelo LSTM (AYUDAR, BUENOS_DIAS, CAMINAR, CORRER,
+> ENFERMO_ENFERMA, HABLAR, HOLA y QUERER), que por ahora se ve **en la consola del
+> servidor**. La voz y la página del oyente se agregan en las siguientes etapas:
+> **actualizar esta guía cuando entren**. Cómo grabar el dataset de
 > señas para el modelo está en la [sección 9](#9-grabar-el-dataset-de-señas).
 
 ---
@@ -20,8 +22,9 @@ Está escrita para Windows 10/11; al final hay notas para Linux.
 | **Celular** | Punto de acceso Wi-Fi (hace de router) y, opcional, ver la página de estado | Zona Wi-Fi activable |
 | Cable UTP (opcional) | Variante sin router: cable directo entre A y B | Cable T568B, las dos laptops con puerto Ethernet |
 
-**Tiempo estimado:** unos 30–40 minutos por laptop la primera vez, casi todo descargas
-(los paquetes de Python ocupan **unos 380 MB** por laptop).
+**Tiempo estimado:** unos 40–60 minutos por laptop la primera vez, casi todo descargas.
+Con TensorFlow, el entorno de Python ocupa **unos 1.9 GB** por laptop: revisar que haya
+espacio en disco.
 
 **Todo lo de las secciones 1 a 4 se hace con internet, en casa, antes del día de la
 demo.** El día de la presentación no hace falta internet: solo la red local.
@@ -119,7 +122,19 @@ En **otra** terminal, en la misma carpeta:
 .venv\Scripts\python captura.py --servidor 127.0.0.1 --simular --duracion 10
 ```
 
-Debe verse en el servidor algo como:
+El servidor primero carga el modelo de señas. **La primera vez tarda hasta ~30 s**; las
+siguientes, unos 3 s. Hay que esperar a que diga `Servidor escuchando`:
+
+```
+Cargando el modelo de señas (la primera vez puede tardar ~30 s)...
+Modelo cargado en 2.6 s — 8 señas: AYUDAR, BUENOS_DIAS, CAMINAR, ...
+Servidor escuchando en 0.0.0.0:8000 (TCP)
+```
+
+Si en su lugar aparece `AVISO: reconocimiento de señas no disponible`, falta TensorFlow o
+la carpeta `modelos/` (ver la sección 7); el resto de la prueba funciona igual.
+
+Al conectar el cliente debe verse algo como:
 
 ```
 Registrado: Estación A (rol sordo) desde 127.0.0.1:62211
@@ -233,7 +248,8 @@ ping <IP de la Laptop B>
    ```powershell
    .venv\Scripts\python servidor.py
    ```
-   El servidor lista sus direcciones IPv4 y sugiere el comando para el cliente. **Usar la
+   Esperar a que cargue el modelo y diga `Servidor escuchando` (hasta ~30 s la primera
+   vez). El servidor lista sus direcciones IPv4 y sugiere el comando para el cliente. **Usar la
    IP de la red de la demo**; ignorar las marcadas como VirtualBox (`192.168.56.x`) o
    autoasignadas (`169.254.x.x`).
 
@@ -245,7 +261,13 @@ ping <IP de la Laptop B>
    .venv\Scripts\python captura.py --servidor <IP de la Laptop B>
    ```
 5. Hacer señas frente a la cámara: se ven los puntos dibujados y el estado `CONECTADO`,
-   con el número de secuencia y el RTT.
+   con el número de secuencia y el RTT. Al hacer una seña del vocabulario (por ejemplo
+   HOLA o QUERER), **la consola del servidor** muestra:
+   ```
+   Seña detectada: HOLA | confianza: 97.7%
+   ```
+   El modelo solo conoce sus 8 señas: un gesto fuera del vocabulario puede salir como
+   alguna de ellas.
 
 **Mostrar en la Laptop B:**
 
@@ -280,6 +302,8 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 | `La cámara no entrega imágenes. ¿La está usando otro programa?` | Zoom, Teams, la app Cámara u **otro `captura.py` que quedó abierto** | Cerrar ese programa. En el Administrador de tareas, terminar los `python.exe` que sobren |
 | `No se pudo abrir la cámara` | Permisos de cámara o índice incorrecto | Revisar la privacidad de la cámara (sección 4.2) o probar `--camara 1` |
 | La cámara tarda ~30 s en abrir | Se cambió el orden de importación en el código | `extractor` debe importarse **antes** que `cv2` (ver comentario en `extractor.py`) |
+| `AVISO: reconocimiento de señas no disponible` | Falta TensorFlow o la carpeta `modelos/` | Reinstalar `requirements.txt` (sección 3) y actualizar el repositorio (`git pull`). Mientras tanto la parte de red funciona; para no cargar el modelo: `servidor.py --sin-modelo` |
+| El servidor tarda ~30 s en decir `Servidor escuchando` | Primera carga de TensorFlow después de instalar o reiniciar | Normal; esperar. Las siguientes veces tarda unos 3 s |
 | `No matching distribution found for mediapipe` | Python 3.14 o un Python de 32 bits | Usar `py -3.12` (sección 1) y rehacer el entorno (sección 3) |
 | `No se pudo descargar ... .task` | Falta un modelo en la carpeta y no hay internet | Actualizar el repositorio (`git pull`) o correr la prueba 4.1 con internet |
 | Wireshark no muestra interfaces | Falta Npcap | Reinstalar Wireshark marcando "Install Npcap" (sección 1) |

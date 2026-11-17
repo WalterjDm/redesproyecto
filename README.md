@@ -20,7 +20,7 @@ captura; solo viajan 258 números por cuadro.
 |---|---|
 | `extractor.py` | Detecta postura y manos con MediaPipe y arma el vector de 258 valores (postura 132, mano izquierda 63, mano derecha 63). |
 | `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Tiene modo `--simular` (sin cámara). |
-| `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM. |
+| `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
 | `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
 | `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |

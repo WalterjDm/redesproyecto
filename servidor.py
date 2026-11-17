@@ -15,12 +15,18 @@ falta que los relojes de las dos laptops estén sincronizados.
 Uso:
     python servidor.py                 # escucha en 0.0.0.0:8000
     python servidor.py --puerto 9000
+    python servidor.py --sin-modelo    # solo la parte de red, sin TensorFlow
+
+El modelo se carga al arrancar, antes de aceptar conexiones (en frío tarda ~30 s).
+Si falta TensorFlow o la carpeta modelos/, el servidor avisa y sigue funcionando
+sin reconocimiento: la comunicación y las métricas de red no dependen del modelo.
 
 Página de estado: http://<IP-del-servidor>:8000/
 """
 
 import argparse
 import asyncio
+import html
 import json
 import socket
 import time
@@ -39,6 +45,37 @@ INTERVALO_REPORTE = 2  # segundos entre cada línea de estadísticas en consola
 app = FastAPI(title="Intérprete de señas — servidor")
 clientes: dict[str, dict] = {}
 reconocedor: Reconocedor | None = None
+estado_modelo = "desactivado"  # texto para la consola y la página de estado
+
+CARPETA_MODELOS = Path(__file__).resolve().parent / "modelos"
+
+
+def cargar_reconocedor(desactivado: bool) -> None:
+    """Carga el modelo una sola vez, ANTES de aceptar conexiones.
+
+    Antes se cargaba al registrarse el primer cliente: eso congelaba el servidor
+    (26.6 s en frío) y el cliente se rendía esperando la bienvenida, que tiene un
+    límite de 5 s. Si la carga falla, el servidor sigue sin reconocimiento en vez de
+    rechazar a todos los clientes.
+    """
+    global reconocedor, estado_modelo
+    if desactivado:
+        estado_modelo = "desactivado (--sin-modelo)"
+        print("Reconocimiento de señas: desactivado (--sin-modelo).")
+        return
+    print("Cargando el modelo de señas (la primera vez puede tardar ~30 s)...", flush=True)
+    inicio = time.perf_counter()
+    try:
+        reconocedor = Reconocedor(CARPETA_MODELOS)
+    except Exception as error:  # TensorFlow ausente, archivos faltantes o incompatibles
+        reconocedor = None
+        estado_modelo = f"no disponible: {error}"
+        print(f"AVISO: reconocimiento de señas no disponible.\n  {error}\n"
+              "  El servidor sigue funcionando: recibe y mide los cuadros, pero no reconoce señas.")
+        return
+    estado_modelo = f"activo ({len(reconocedor.etiquetas)} señas: {', '.join(reconocedor.etiquetas)})"
+    print(f"Modelo cargado en {time.perf_counter() - inicio:.1f} s — "
+          f"{len(reconocedor.etiquetas)} señas: {', '.join(reconocedor.etiquetas)}")
 
 
 def ip_salida() -> str | None:
@@ -148,10 +185,8 @@ async def conexion(ws: WebSocket):
         est = nuevas_estadisticas(
             registro.get("rol", "?"), registro.get("nombre", "sin nombre"), origen
         )
-        global reconocedor
-        if reconocedor is None:
-            reconocedor = Reconocedor(Path(__file__).resolve().parent / "modelos")
-        est["ventana"] = VentanaSena(reconocedor)
+        # El modelo ya está cargado desde el arranque; si no hay modelo, solo se mide la red.
+        est["ventana"] = VentanaSena(reconocedor) if reconocedor is not None else None
         est["inferencia_lock"] = asyncio.Lock()
         clientes[clave] = est
         print(f"Registrado: {est['nombre']} (rol {est['rol']}) desde {origen}")
@@ -164,17 +199,18 @@ async def conexion(ws: WebSocket):
                 continue
             seq = int(mensaje["seq"])
             registrar_cuadro(est, seq, len(texto.encode("utf-8")))
-            vector = np.asarray(
-                mensaje["pose"] + mensaje["mano_izq"] + mensaje["mano_der"],
-                dtype=np.float32,
-            )
-            # TensorFlow bloquea mientras predice; fuera del event loop evita que
-            # la inferencia reduzca la recepción de cuadros del WebSocket.
-            async with est["inferencia_lock"]:
-                resultado = await asyncio.to_thread(est["ventana"].agregar, vector)
-            if resultado is not None:
-                sena, confianza = resultado
-                print(f"Seña detectada: {sena} | confianza: {confianza:.1%}")
+            if est["ventana"] is not None:
+                vector = np.asarray(
+                    mensaje["pose"] + mensaje["mano_izq"] + mensaje["mano_der"],
+                    dtype=np.float32,
+                )
+                # TensorFlow bloquea mientras predice; fuera del event loop evita que
+                # la inferencia reduzca la recepción de cuadros del WebSocket.
+                async with est["inferencia_lock"]:
+                    resultado = await asyncio.to_thread(est["ventana"].agregar, vector)
+                if resultado is not None:
+                    sena, confianza = resultado
+                    print(f"Seña detectada: {sena} | confianza: {confianza:.1%}")
             if seq % ACK_CADA == 0:
                 await ws.send_text(json.dumps({"tipo": "ack", "seq": seq, "t": mensaje["t"]}))
     except WebSocketDisconnect:
@@ -210,6 +246,7 @@ PAGINA = """<!doctype html>
  .vacio{color:#6b7280}
 </style></head><body>
 <h1>Servidor del intérprete de señas</h1>
+<p><strong>Reconocimiento:</strong> __ESTADO_MODELO__</p>
 <p>Clientes conectados (se actualiza cada segundo):</p>
 <table><thead><tr><th>Cliente</th><th>Origen</th><th>Cuadros</th><th>Cuadros/s</th>
 <th>kbps</th><th>Perdidos</th></tr></thead><tbody id="filas"></tbody></table>
@@ -230,7 +267,7 @@ refrescar(); setInterval(refrescar, 1000);
 
 @app.get("/", response_class=HTMLResponse)
 async def inicio():
-    return PAGINA
+    return PAGINA.replace("__ESTADO_MODELO__", html.escape(estado_modelo))
 
 
 def main():
@@ -238,8 +275,11 @@ def main():
     parser.add_argument("--host", default="0.0.0.0",
                         help="Interfaz donde escuchar (0.0.0.0 = todas)")
     parser.add_argument("--puerto", type=int, default=8000)
+    parser.add_argument("--sin-modelo", action="store_true",
+                        help="No cargar TensorFlow: solo comunicación y métricas de red")
     args = parser.parse_args()
 
+    cargar_reconocedor(args.sin_modelo)
     print(f"Servidor escuchando en {args.host}:{args.puerto} (TCP)")
     salida = ip_salida()
     ips = ips_locales()
