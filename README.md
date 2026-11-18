@@ -19,7 +19,8 @@ captura; solo viajan 258 números por cuadro.
 | Archivo | Qué hace |
 |---|---|
 | `extractor.py` | Detecta postura y manos con MediaPipe y arma el vector de 258 valores (postura 132, mano izquierda 63, mano derecha 63). |
-| `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Tiene modo `--simular` (sin cámara). |
+| `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Muestra como subtítulo la seña y la oración que manda el servidor. Tiene modo `--simular` (sin cámara). |
+| `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayuda.") y detectan el fin de la oración (manos abajo ~1 s). |
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
 | `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
@@ -80,11 +81,18 @@ python captura.py --servidor 127.0.0.1 --simular  # sin cámara
 
 En la ventana de la cámara, `Esc` cierra el programa.
 
-Con el modelo entrenado, el servidor imprime cada seña aceptada:
+Con el modelo entrenado, el servidor imprime cada seña aceptada y, cuando el usuario
+baja las manos ~1 s, la oración armada:
 
 ```text
-Seña detectada: HOLA | confianza: 96.7%
+Seña detectada: HOLA | confianza: 97.7%
+Seña detectada: QUERER | confianza: 85.8%
+Seña detectada: AYUDAR | confianza: 92.0%
+Oración: Hola, quiero ayuda.  (HOLA + QUERER + AYUDAR)
 ```
+
+Las dos cosas se envían a **todos los clientes conectados**. La ventana de la cámara las
+muestra como subtítulo abajo de la imagen y `captura.py` también las imprime en su consola.
 
 El modo `--simular` solo prueba la comunicación: genera vectores aleatorios y,
 por tanto, no debe producir una seña reconocida.
@@ -232,3 +240,15 @@ El cliente envía un JSON por cuadro (sección 7.2 de la propuesta):
 Medido en la prueba local: **≈1.9 kB por cuadro**, unos **445–465 kbps a 30
 cuadros/s** (≈230 kbps a 15). Cada 30 cuadros el servidor responde un `ack` para
 que el cliente mida el tiempo de ida y vuelta (RTT).
+
+El servidor envía a todos los clientes cada seña reconocida y cada oración:
+
+```json
+{"tipo": "traduccion", "sena": "HOLA", "confianza": 0.977}
+{"tipo": "oracion", "texto": "Hola, quiero ayuda.", "senas": ["HOLA", "QUERER", "AYUDAR"]}
+```
+
+Reglas de las oraciones (`oraciones.py`): los saludos van al inicio (`HOLA`, `BUENOS_DIAS`);
+`QUERER` + verbo → "quiero caminar/correr/hablar"; `QUERER` + `AYUDAR` → "quiero ayuda";
+`AYUDAR` sola → "necesito ayuda"; `ENFERMO_ENFERMA` → "me siento mal" (la seña no indica
+el género). Las repeticiones seguidas se cuentan una vez.
