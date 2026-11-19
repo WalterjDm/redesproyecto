@@ -88,7 +88,9 @@ class VentanaSena:
 
         ventana = np.stack(self.cuadros)
         cuadros_con_manos = np.any(ventana[:, 132:], axis=1)
-        if float(np.mean(cuadros_con_manos)) < self.minimo_manos:
+        manos_suficientes = float(np.mean(cuadros_con_manos)) >= self.minimo_manos
+        puede_reconocer_sin_manos = "SIN_SENA" in self.reconocedor.etiquetas
+        if not manos_suficientes and not puede_reconocer_sin_manos:
             self.predicciones.clear()
             self.ultima_etiqueta = None
             if len(self.cuadros) == FORMA[0]:

@@ -2,7 +2,8 @@
 
 Para cada seña cuenta las secuencias y señala las que conviene borrar y volver a
 grabar: archivos con la forma equivocada, o secuencias donde las manos no se vieron
-en muchos cuadros (el modelo aprendería de datos vacíos).
+en muchos cuadros. ``SIN_SENA`` es la excepción: las manos ausentes son ejemplos
+válidos para esa clase.
 
 Uso:
     python revisar_dataset.py
@@ -63,7 +64,8 @@ def main():
         for ruta in archivos:
             problema, sin_manos = revisar_secuencia(ruta)
             fracciones.append(sin_manos)
-            if problema is None and sin_manos > args.max_sin_manos:
+            if (problema is None and carpeta.name != "SIN_SENA"
+                    and sin_manos > args.max_sin_manos):
                 problema = f"sin manos en {sin_manos:.0%} de los cuadros"
             if problema:
                 por_revisar.append((ruta, problema))

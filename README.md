@@ -22,7 +22,7 @@ captura; solo viajan 258 números por cuadro.
 | `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Muestra como subtítulo la seña y la oración que manda el servidor. Tiene modo `--simular` (sin cámara). |
 | `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayuda.") y detectan el fin de la oración (manos abajo ~1 s). |
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
-| `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
+| `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
 | `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |
 | `revisar_dataset.py` | Cuenta las secuencias útiles por seña y señala las que conviene volver a grabar. |
@@ -210,11 +210,15 @@ python importar_videos.py --origen /home/walter/LESHO --salida dataset \
 ```bash
 python grabar_dataset.py --sena HOLA
 python grabar_dataset.py --sena GRACIAS --secuencias 30 --pausa 2
+python grabar_dataset.py --sena BUENOS_DIAS --secuencias 24 --pausa 4 --duracion 2
 ```
 
-Cada secuencia son 30 cuadros (~1 s). Antes de cada una hay una cuenta regresiva.
-Los archivos se guardan en `dataset/<SEÑA>/000.npy`, `001.npy`, … con forma
-`(30, 258)`. Si se vuelve a correr la misma seña, sigue numerando donde quedó.
+Cada archivo se guarda con 30 cuadros y forma `(30, 258)`. Por defecto la captura
+dura aproximadamente un segundo; para una seña más lenta usa `--duracion 2` o
+`--duracion 3`. El programa remuestrea la captura larga a 30 cuadros, por lo que
+no es necesario cambiar la arquitectura de la red. Antes de cada una hay una
+cuenta regresiva. Los archivos se guardan en `dataset/<SEÑA>/000.npy`, `001.npy`,
+… y la numeración continúa donde quedó.
 
 El nombre se normaliza (`baño` → `BANO`, `por favor` → `POR_FAVOR`) para que la carpeta
 no tenga tildes, eñes ni espacios.

@@ -144,9 +144,25 @@ Durante cada secuencia:
 
 1. Espera la cuenta regresiva.
 2. Colócate frente a la cámara.
-3. Haz la seña de forma natural durante aproximadamente un segundo.
+3. Haz la seña de forma natural durante el tiempo indicado.
 4. Mantén las manos dentro del encuadre.
 5. Pulsa `Esc` solamente si quieres detener la grabación.
+
+Por defecto captura aproximadamente un segundo. Para señas más lentas, como
+`BUENOS_DIAS`, usa una duración mayor:
+
+```bash
+.venv/bin/python grabar_dataset.py \
+  --sena BUENOS_DIAS \
+  --secuencias 24 \
+  --pausa 4 \
+  --duracion 2
+```
+
+El programa puede capturar más de 30 cuadros durante ese tiempo, pero remuestrea
+la secuencia a 30 cuadros antes de guardarla. Así se conserva la duración
+completa de la seña sin cambiar el formato que espera la red LSTM. No hace falta
+usar `--duracion 2` para las señas que ya caben naturalmente en un segundo.
 
 Cada secuencia se guarda automáticamente como:
 
@@ -265,6 +281,10 @@ No sirve para comprobar reconocimiento porque genera valores aleatorios.
    para entrenar.
 8. Revisar que no existan ventanas con manos ausentes antes de entrenar.
 
+`SIN_SENA` es la excepción: manos abajo, manos ausentes y movimientos casuales son
+datos válidos para esa clase. El servidor reconoce internamente `SIN_SENA`, pero no
+la envía como traducción ni la agrega a una oración.
+
 La precisión de validación puede ser alta aunque el modelo falle con una persona
 distinta. La prueba importante es hacer señas nuevas frente a la cámara y medir
 cuántas reconoce correctamente.
@@ -286,7 +306,72 @@ Si los cuadros bajan constantemente, revisa:
 - cantidad de predicciones simultáneas;
 - que no haya otro programa usando la cámara.
 
-## 10. Próximos pasos
+## 10. Estado actual del dataset y del modelo
+
+Después de las últimas grabaciones, el dataset contiene aproximadamente:
+
+```text
+AYUDAR             29 secuencias útiles
+BUENOS_DIAS        45
+CAMINAR            12
+CORRER             34
+ENFERMO_ENFERMA    12
+HABLAR             29
+HOLA               51
+QUERER             30
+SALUDO             29
+SIN_SENA           30
+Total              301 secuencias útiles
+```
+
+`SALUDO/030.npy` todavía debe volver a grabarse porque tiene demasiados cuadros
+sin manos:
+
+```bash
+rm dataset/SALUDO/030.npy
+.venv/bin/python grabar_dataset.py \
+  --sena SALUDO \
+  --secuencias 1 \
+  --pausa 4 \
+  --duracion 1.5
+```
+
+`HOLA` y `SALUDO` son clases independientes. Para que el modelo las diferencie,
+cada una debe representar un movimiento distinto y grabarse de forma consistente.
+Si ambas señas se hacen exactamente igual, la red no puede distinguirlas solo por
+la etiqueta.
+
+El modelo actual contiene estas diez etiquetas:
+
+```text
+AYUDAR, BUENOS_DIAS, CAMINAR, CORRER, ENFERMO_ENFERMA,
+HABLAR, HOLA, QUERER, SALUDO, SIN_SENA
+```
+
+La última validación registró aproximadamente 96.7%. Es una métrica orientativa:
+el entrenamiento actual separa archivos individuales, no videos completos, por lo
+que todavía falta una prueba independiente con grabaciones no usadas durante el
+entrenamiento.
+
+Después de reemplazar `SALUDO/030.npy`, revisa y vuelve a entrenar:
+
+```bash
+.venv/bin/python revisar_dataset.py
+.venv/bin/python entrenar.py \
+  --epochs 40 \
+  --batch-size 8 \
+  --salida modelos
+```
+
+Los cambios recientes también incluyen:
+
+- duración configurable en `grabar_dataset.py` mediante `--duracion`;
+- remuestreo de capturas largas a `(30, 258)`;
+- validación de `SIN_SENA` como clase válida sin manos;
+- reconocimiento interno de `SIN_SENA` sin enviarla como traducción;
+- nuevas grabaciones separadas para `HOLA` y `SALUDO`.
+
+## 11. Próximos pasos
 
 Después de estabilizar las señas aisladas:
 
