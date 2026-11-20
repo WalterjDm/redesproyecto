@@ -3,13 +3,13 @@
 Todo lo necesario para presentar la demo **partiendo de dos laptops sin nada instalado**.
 Está escrita para Windows 10/11; al final hay notas para Linux.
 
-> **Estado de la demo (17 nov 2026):** muestra la captura de puntos clave con la cámara,
+> **Estado de la demo (19 nov 2026):** muestra la captura de puntos clave con la cámara,
 > su envío por la red local cliente–servidor, el análisis del tráfico con Wireshark y el
 > **reconocimiento de 8 señas** con el modelo LSTM (AYUDAR, BUENOS_DIAS, CAMINAR, CORRER,
 > ENFERMO_ENFERMA, HABLAR, HOLA y QUERER). El servidor arma **oraciones** con esas señas
-> y las envía a los clientes: se ven como **subtítulo en la ventana de la cámara**. La voz y
-> la página del oyente se agregan en las siguientes etapas:
-> **actualizar esta guía cuando entren**. Cómo grabar el dataset de
+> y las envía a los clientes: se ven como **subtítulo en la ventana de la cámara** y en la
+> **página del oyente** en el celular (`/oyente`), que lee la oración en voz alta. La voz
+> del oyente convertida en subtítulos (Whisper) queda para el proyecto final. Cómo grabar el dataset de
 > señas para el modelo está en la [sección 9](#9-grabar-el-dataset-de-señas).
 
 ---
@@ -254,6 +254,16 @@ ping <IP de la Laptop B>
    IP de la red de la demo**; ignorar las marcadas como VirtualBox (`192.168.56.x`) o
    autoasignadas (`169.254.x.x`).
 
+**Celular del oyente** (conectado a la misma red):
+
+- Abrir en el navegador `http://<IP de la Laptop B>:8000/oyente` (el servidor imprime
+  esta dirección en la línea `Oyente:`). Arriba debe decir **Conectado a** y el nombre
+  de la Laptop B.
+- Tocar **Activar voz**: el celular dice "Voz activada". Subir el volumen y quitar el
+  modo silencio.
+- Dejar la pantalla encendida: si se bloquea, la página pierde la conexión (al
+  desbloquear se reconecta sola).
+
 **Laptop A (captura):**
 
 3. Mostrar `ipconfig` y el `ping` a la Laptop B.
@@ -267,6 +277,8 @@ ping <IP de la Laptop B>
    manos ~1 segundo**:
    - abajo de la imagen aparece cada seña como subtítulo y luego la oración,
      *"Hola, quiero ayuda."*;
+   - en el **celular** aparece cada seña abajo y luego la oración en grande, y se
+     escucha en voz alta;
    - la consola del servidor muestra `Seña detectada: ...` y `Oración: ...`.
 
    El modelo solo conoce sus 8 señas: un gesto fuera del vocabulario puede salir como
@@ -282,7 +294,10 @@ ping <IP de la Laptop B>
      paquete → panel inferior), y en sentido contrario, del servidor al cliente, los
      mensajes `traduccion` y `oracion`.
    - **Estadísticas → Conversaciones → TCP:** bytes y tasa de la conexión, para comparar
-     con lo que reporta el servidor (~400–450 kbps a 30 cuadros/s).
+     con lo que reporta el servidor (~400–450 kbps a 30 cuadros/s). Aparecen **dos
+     conexiones** al puerto 8000: la de la Laptop A, que envía los puntos clave, y la del
+     celular, que solo recibe el texto de las señas y oraciones (unos pocos bytes por
+     mensaje).
 7. **Página de estado:** en el navegador de la Laptop B o del celular, abrir
    `http://<IP de la Laptop B>:8000/` (se actualiza cada segundo).
 8. **Falla de red:** desconectar el Wi-Fi de la Laptop A unos segundos. La ventana muestra
@@ -311,6 +326,9 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 | `No matching distribution found for mediapipe` | Python 3.14 o un Python de 32 bits | Usar `py -3.12` (sección 1) y rehacer el entorno (sección 3) |
 | `No se pudo descargar ... .task` | Falta un modelo en la carpeta y no hay internet | Actualizar el repositorio (`git pull`) o correr la prueba 4.1 con internet |
 | Wireshark no muestra interfaces | Falta Npcap | Reinstalar Wireshark marcando "Install Npcap" (sección 1) |
+| El celular no abre `/oyente` | Está en otra red, o el firewall bloquea Python | Conectarlo al mismo punto de acceso que las laptops; misma solución de firewall que arriba |
+| La página del oyente dice `Sin conexión — reintentando…` | Servidor apagado, o la pantalla del celular se bloqueó | Revisar el servidor; al desbloquear, la página se reconecta sola en ~2 s |
+| No se escucha la voz en el celular | No se tocó **Activar voz**, volumen bajo o modo silencio | Tocar **Activar voz** (los navegadores no dejan hablar a una página hasta que el usuario la toca), subir el volumen y quitar el modo silencio |
 | El servidor reporta menos de 30 cuadros/s | Posiblemente poca luz (muchas cámaras alargan la exposición y bajan su tasa) o una laptop lenta | Mejorar la iluminación; si no basta, enviar a 15 con `--fps 15` |
 
 ---
@@ -329,7 +347,8 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 
 **Una vez, entre las dos laptops:**
 
-- [ ] Prueba completa por el punto de acceso del celular (secciones 5 y 6)
+- [ ] Prueba completa por el punto de acceso del celular (secciones 5 y 6), con la
+      página del oyente abierta en el celular y la voz funcionando
 
 **15 minutos antes de presentar:**
 
@@ -338,6 +357,7 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 - [ ] `ipconfig` en la Laptop B: anotar su IP
 - [ ] Cerrar Zoom, Teams, Cámara y cualquier `captura.py` viejo
 - [ ] Wireshark abierto con el filtro listo
+- [ ] Celular del oyente: `/oyente` abierto, **Activar voz** tocado y volumen arriba
 
 ---
 

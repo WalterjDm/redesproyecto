@@ -22,6 +22,7 @@ captura; solo viajan 258 números por cuadro.
 | `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Muestra como subtítulo la seña y la oración que manda el servidor. Tiene modo `--simular` (sin cámara). |
 | `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayuda.") y detectan el fin de la oración (manos abajo ~1 s). |
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
+| `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
 | `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
 | `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |
@@ -94,6 +95,12 @@ Oración: Hola, quiero ayuda.  (HOLA + QUERER + AYUDAR)
 Las dos cosas se envían a **todos los clientes conectados**. La ventana de la cámara las
 muestra como subtítulo abajo de la imagen y `captura.py` también las imprime en su consola.
 
+**Página del oyente:** abrir `http://127.0.0.1:8000/oyente` en el navegador y tocar
+**Activar voz**. Cada seña aparece abajo mientras se arma la oración; cuando la oración
+se cierra, sale en grande y el navegador la lee en voz alta. Por la red solo viaja el
+texto: la voz la genera el propio navegador (Web Speech API). Si se cae la conexión,
+la página reintenta cada 2 s.
+
 El modo `--simular` solo prueba la comunicación: genera vectores aleatorios y,
 por tanto, no debe producir una seña reconocida.
 
@@ -129,6 +136,9 @@ por tanto, no debe producir una seña reconocida.
    ```
 6. La página `http://192.168.1.10:8000/` (desde cualquier equipo de la red,
    incluso un celular) muestra los clientes conectados, cuadros/s y kbps.
+7. En el **celular del oyente**, conectado a la misma red, abrir
+   `http://192.168.1.10:8000/oyente` y tocar **Activar voz**. El servidor imprime esta
+   dirección al arrancar.
 
 ### Si la cámara da problemas
 
