@@ -66,12 +66,18 @@ def asegurar_modelo(nombre: str) -> Path:
     return ruta
 
 
-def abrir_camara(indice: int = 0):
+def abrir_camara(indice: int = 0, ancho: int = 640, alto: int = 480,
+                 fps: float = 30.0):
     """Abre la cámara con el backend por defecto (en Windows, Media Foundation, ya
     acelerado por la variable de arriba). Si no abre, en Windows prueba DirectShow,
     que abre rápido pero en la prueba se quedó en 15 cuadros/s."""
     cap = cv2.VideoCapture(indice)
     if cap.isOpened():
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, ancho)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, alto)
+        cap.set(cv2.CAP_PROP_FPS, fps)
+        if sys.platform.startswith("linux"):
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
     cap.release()
     if sys.platform == "win32":
@@ -110,8 +116,11 @@ def leer_modelo(nombre: str) -> bytes:
 class Extractor:
     """Envuelve los detectores de manos y de postura de MediaPipe."""
 
-    def __init__(self, confianza: float = 0.5):
+    def __init__(self, confianza: float = 0.5, ancho_procesamiento: int = 640):
         modo = vision.RunningMode.VIDEO
+        if ancho_procesamiento < 160:
+            raise ValueError("--ancho-proceso debe ser al menos 160")
+        self.ancho_procesamiento = ancho_procesamiento
         self.manos = vision.HandLandmarker.create_from_options(
             vision.HandLandmarkerOptions(
                 base_options=python.BaseOptions(
@@ -152,7 +161,17 @@ class Extractor:
         en espejo (como una cámara frontal), por eso el cuadro se voltea antes.
         Devuelve (vector de 258 float32, resultado_manos, resultado_postura).
         """
-        rgb = cv2.cvtColor(cuadro_bgr, cv2.COLOR_BGR2RGB)
+        if cuadro_bgr.shape[1] > self.ancho_procesamiento:
+            escala = self.ancho_procesamiento / cuadro_bgr.shape[1]
+            alto = max(1, round(cuadro_bgr.shape[0] * escala))
+            cuadro_proceso = cv2.resize(
+                cuadro_bgr,
+                (self.ancho_procesamiento, alto),
+                interpolation=cv2.INTER_AREA,
+            )
+        else:
+            cuadro_proceso = cuadro_bgr
+        rgb = cv2.cvtColor(cuadro_proceso, cv2.COLOR_BGR2RGB)
         imagen = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         ms = self._marca_de_tiempo()
         res_manos = self.manos.detect_for_video(imagen, ms)

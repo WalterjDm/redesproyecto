@@ -89,8 +89,7 @@ class VentanaSena:
         ventana = np.stack(self.cuadros)
         cuadros_con_manos = np.any(ventana[:, 132:], axis=1)
         manos_suficientes = float(np.mean(cuadros_con_manos)) >= self.minimo_manos
-        puede_reconocer_sin_manos = "SIN_SENA" in self.reconocedor.etiquetas
-        if not manos_suficientes and not puede_reconocer_sin_manos:
+        if not manos_suficientes:
             self.predicciones.clear()
             self.ultima_etiqueta = None
             if len(self.cuadros) == FORMA[0]:
@@ -101,8 +100,12 @@ class VentanaSena:
         if etiqueta is None:
             self.predicciones.clear()
             return None
+        if etiqueta == "SIN_SENA":
+            self.predicciones.clear()
+            self.ultima_etiqueta = None
+            return None
         self.predicciones.append(etiqueta)
-        if self.predicciones.count(etiqueta) < 2:
+        if len(self.predicciones) < 3 or self.predicciones.count(etiqueta) < 3:
             return None
         ahora = time.monotonic()
         if etiqueta != self.ultima_etiqueta or ahora - self.ultimo_anuncio >= self.repeticion_s:

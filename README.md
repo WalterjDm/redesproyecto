@@ -97,6 +97,16 @@ muestra como subtítulo abajo de la imagen y `captura.py` también las imprime e
 El modo `--simular` solo prueba la comunicación: genera vectores aleatorios y,
 por tanto, no debe producir una seña reconocida.
 
+## Optimización conservadora de la cámara
+
+Para reducir trabado sin cambiar el modelo:
+
+- OpenCV usa un buffer de un cuadro en Linux.
+- MediaPipe procesa la cámara en vivo a 480 px de ancho.
+- La imagen visible y el envío mantienen su resolución normal.
+- El modelo sigue recibiendo los mismos vectores de 258 valores.
+- No se agregaron controles interactivos ni cambios al formato de las ventanas.
+
 ## Prueba en la red local (dos laptops)
 
 1. Poner las dos laptops en la misma red. Tres formas:
@@ -147,6 +157,8 @@ por tanto, no debe producir una seña reconocida.
 | `--puerto` | 8000 | Puerto TCP del servidor |
 | `--fps` | 30 | Cuadros por segundo que se envían |
 | `--camara` | 0 | Índice de la cámara si hay varias |
+| `--ancho` | 640 | Resolución horizontal solicitada |
+| `--alto` | 480 | Resolución vertical solicitada |
 | `--simular` | — | Datos aleatorios del mismo tamaño, sin cámara |
 | `--duracion` | — | Segundos de envío en modo simulado |
 

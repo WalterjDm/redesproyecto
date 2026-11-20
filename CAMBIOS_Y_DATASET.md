@@ -164,6 +164,12 @@ la secuencia a 30 cuadros antes de guardarla. Así se conserva la duración
 completa de la seña sin cambiar el formato que espera la red LSTM. No hace falta
 usar `--duracion 2` para las señas que ya caben naturalmente en un segundo.
 
+Una captura larga se comprime temporalmente a 30 cuadros. El reconocimiento en
+vivo también usa ventanas de 30 cuadros recibidas a una velocidad similar a
+30 FPS. Por eso `BUENOS_DIAS` debe probarse con cámara real después de grabarse
+con `--duracion 2`; si no se reconoce despacio, volver a grabarla a una duración
+natural de un segundo o ampliar las ventanas del servidor al mismo ritmo temporal.
+
 Cada secuencia se guarda automáticamente como:
 
 ```text
@@ -225,6 +231,24 @@ Valores recomendados:
 `--batch-size 8` procesa ocho secuencias por grupo. En este dataset pequeño es un
 valor adecuado.
 
+Subir las épocas no reemplaza la necesidad de más datos. Las épocas hacen que
+la red vuelva a ver las mismas secuencias; con 40 ya debería alcanzar convergencia
+en la mayoría de los entrenamientos de este proyecto. Usa más épocas solamente
+si `val_accuracy` sigue mejorando y no hay señales claras de overfitting.
+
+Si las señas reales se confunden, primero:
+
+1. revisar la calidad con `revisar_dataset.py`;
+2. comprobar que la seña tenga 20–30 ejemplos propios;
+3. grabar más variación real con la misma cámara;
+4. usar una duración uniforme;
+5. probar con personas o posiciones independientes;
+6. aumentar épocas solo después de mejorar el dataset.
+
+La confirmación en tiempo real ya exige 3 predicciones consecutivas iguales
+antes de enviar una seña. Esto reduce falsas positivas, pero no corrige datos
+deficientes ni señas que realmente se parezcan en sus landmarks.
+
 `--excluir SALUDO` deja la carpeta intacta, pero no incluye esa etiqueta en el
 modelo. Es útil si dos señas son visualmente muy parecidas, como `HOLA` y `SALUDO`.
 
@@ -272,7 +296,10 @@ No sirve para comprobar reconocimiento porque genera valores aleatorios.
 1. Tener al menos 20–30 secuencias propias por seña.
 2. Grabar con la misma cámara, posición e iluminación de la demostración.
 3. Mantener el cuerpo y las manos completos dentro del encuadre.
-4. Variar ligeramente distancia, velocidad y posición.
+4. Variar ligeramente distancia, velocidad y posición. Mantén una duración
+   uniforme dentro de cada seña. Mezclar grabaciones de 1 segundo con
+   grabaciones comprimidas de 2 segundos puede confundir la temporalidad de
+   clases como `CORRER` y `BUENOS_DIAS`.
 5. No mezclar dos señas visualmente iguales si el vocabulario no permite
    distinguirlas.
 6. No duplicar muchas veces el mismo video: eso aumenta artificialmente la
@@ -281,9 +308,21 @@ No sirve para comprobar reconocimiento porque genera valores aleatorios.
    para entrenar.
 8. Revisar que no existan ventanas con manos ausentes antes de entrenar.
 
-`SIN_SENA` es la excepción: manos abajo, manos ausentes y movimientos casuales son
-datos válidos para esa clase. El servidor reconoce internamente `SIN_SENA`, pero no
-la envía como traducción ni la agrega a una oración.
+`SIN_SENA` representa movimientos casuales, no manos completamente ausentes.
+Sus ejemplos deben incluir las manos visibles mientras se está quieto, se
+cruzan los brazos, se acomoda la persona o se hacen movimientos normales.
+`VentanaSena` descarta cualquier ventana sin manos y consume internamente
+`SIN_SENA`: no se envía al servidor ni se agrega a una oración.
+
+### Optimización conservadora de cámara
+
+Se mantuvo una versión sencilla sin paneles ni controles adicionales:
+
+- Linux limita el buffer de OpenCV a un cuadro para evitar retraso acumulado.
+- MediaPipe procesa la captura en vivo a un ancho interno de 480 píxeles.
+- La cámara, el dibujo y la interfaz conservan el flujo original.
+- Los vectores siguen siendo `(258,)` y las ventanas siguen teniendo 30 cuadros.
+- Esta optimización no altera el modelo ni los archivos `.npy`.
 
 La precisión de validación puede ser alta aunque el modelo falle con una persona
 distinta. La prueba importante es hacer señas nuevas frente a la cámara y medir
@@ -314,26 +353,14 @@ Después de las últimas grabaciones, el dataset contiene aproximadamente:
 AYUDAR             29 secuencias útiles
 BUENOS_DIAS        45
 CAMINAR            12
-CORRER             34
+CORRER             63
 ENFERMO_ENFERMA    12
 HABLAR             29
 HOLA               51
-QUERER             30
-SALUDO             29
+QUERER             60
+SALUDO             30
 SIN_SENA           30
-Total              301 secuencias útiles
-```
-
-`SALUDO/030.npy` todavía debe volver a grabarse porque tiene demasiados cuadros
-sin manos:
-
-```bash
-rm dataset/SALUDO/030.npy
-.venv/bin/python grabar_dataset.py \
-  --sena SALUDO \
-  --secuencias 1 \
-  --pausa 4 \
-  --duracion 1.5
+Total              361 secuencias útiles
 ```
 
 `HOLA` y `SALUDO` son clases independientes. Para que el modelo las diferencie,
@@ -348,12 +375,13 @@ AYUDAR, BUENOS_DIAS, CAMINAR, CORRER, ENFERMO_ENFERMA,
 HABLAR, HOLA, QUERER, SALUDO, SIN_SENA
 ```
 
-La última validación registró aproximadamente 96.7%. Es una métrica orientativa:
+La última validación registrada antes de las nuevas grabaciones quedó entre
+91.7% y 95.8%. Es una métrica orientativa:
 el entrenamiento actual separa archivos individuales, no videos completos, por lo
 que todavía falta una prueba independiente con grabaciones no usadas durante el
 entrenamiento.
 
-Después de reemplazar `SALUDO/030.npy`, revisa y vuelve a entrenar:
+Después de revisar el dataset y hacer las últimas grabaciones, reentrena:
 
 ```bash
 .venv/bin/python revisar_dataset.py
@@ -367,9 +395,12 @@ Los cambios recientes también incluyen:
 
 - duración configurable en `grabar_dataset.py` mediante `--duracion`;
 - remuestreo de capturas largas a `(30, 258)`;
-- validación de `SIN_SENA` como clase válida sin manos;
+- validación de `SIN_SENA` con manos visibles y movimientos casuales;
 - reconocimiento interno de `SIN_SENA` sin enviarla como traducción;
-- nuevas grabaciones separadas para `HOLA` y `SALUDO`.
+- nuevas grabaciones separadas para `HOLA` y `SALUDO`;
+- más muestras propias de `CORRER` y `QUERER`;
+- confirmación de 3 predicciones consecutivas iguales;
+- buffer de cámara limitado y MediaPipe procesado a 480 píxeles internamente.
 
 ## 11. Próximos pasos
 

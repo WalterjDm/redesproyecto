@@ -62,6 +62,8 @@ def main():
     parser.add_argument("--duracion", type=float, default=1.0,
                         help="Segundos para hacer la seña antes de remuestrear a 30 cuadros")
     parser.add_argument("--camara", type=int, default=0)
+    parser.add_argument("--ancho", type=int, default=640)
+    parser.add_argument("--alto", type=int, default=480)
     args = parser.parse_args()
 
     if args.duracion <= 0:
@@ -74,7 +76,7 @@ def main():
     carpeta.mkdir(parents=True, exist_ok=True)
     inicio = siguiente_indice(carpeta)
 
-    cap = abrir_camara(args.camara)
+    cap = abrir_camara(args.camara, ancho=args.ancho, alto=args.alto)
     extractor = Extractor()
     ventana = f"Grabando {sena}"
 

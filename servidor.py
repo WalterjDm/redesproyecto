@@ -238,11 +238,10 @@ async def conexion(ws: WebSocket):
                 ahora = time.monotonic()
                 if resultado is not None:
                     sena, confianza = resultado
-                    if sena != "SIN_SENA":
-                        print(f"Seña detectada: {sena} | confianza: {confianza:.1%}")
-                        est["acumulador"].agregar_sena(sena, ahora)
-                        await difundir({"tipo": "traduccion", "sena": sena,
-                                        "confianza": round(confianza, 3)})
+                    print(f"Seña detectada: {sena} | confianza: {confianza:.1%}")
+                    est["acumulador"].agregar_sena(sena, ahora)
+                    await difundir({"tipo": "traduccion", "sena": sena,
+                                    "confianza": round(confianza, 3)})
                 # Las columnas 132 en adelante son las dos manos: todo en cero = no se ven.
                 cierre = est["acumulador"].actualizar(bool(vector[132:].any()), ahora)
                 if cierre is not None:

@@ -209,7 +209,7 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int) -> None:
 
     cap = abrir_camara(indice)
 
-    extractor = Extractor()
+    extractor = Extractor(ancho_procesamiento=480)
     periodo = 1 / fps
     seq = 0
     proximo = time.perf_counter()
