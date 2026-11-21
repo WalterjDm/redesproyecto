@@ -23,7 +23,6 @@ captura; solo viajan 258 números por cuadro.
 | `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayuda.") y detectan el fin de la oración (manos abajo ~1 s). |
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
 | `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
-| `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
 | `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |
@@ -116,6 +115,10 @@ Para reducir trabado sin cambiar el modelo:
 - No se agregaron controles interactivos ni cambios al formato de las ventanas.
 
 ## Prueba en la red local (dos laptops)
+
+Topología de la demo (punto de acceso del celular, las dos laptops y el celular del
+oyente), con IP, puerto y flujos: [`diagrama/Topologia demo LESHO.png`](diagrama/Topologia%20demo%20LESHO.png).
+El archivo de Packet Tracer está en la misma carpeta.
 
 1. Poner las dos laptops en la misma red. Tres formas:
    - **Wi-Fi de una casa:** las dos al **mismo SSID**. Con `ipconfig`, los tres
