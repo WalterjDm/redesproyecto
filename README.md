@@ -24,6 +24,7 @@ captura; solo viajan 258 números por cuadro.
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
 | `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
 | `grabar_dataset.py` | Graba secuencias de 30 cuadros por seña en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
+| `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
 | `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |
 | `revisar_dataset.py` | Cuenta las secuencias útiles por seña y señala las que conviene volver a grabar. |
@@ -104,6 +105,16 @@ la página reintenta cada 2 s.
 El modo `--simular` solo prueba la comunicación: genera vectores aleatorios y,
 por tanto, no debe producir una seña reconocida.
 
+## Optimización conservadora de la cámara
+
+Para reducir trabado sin cambiar el modelo:
+
+- OpenCV usa un buffer de un cuadro en Linux.
+- MediaPipe procesa la cámara en vivo a 480 px de ancho.
+- La imagen visible y el envío mantienen su resolución normal.
+- El modelo sigue recibiendo los mismos vectores de 258 valores.
+- No se agregaron controles interactivos ni cambios al formato de las ventanas.
+
 ## Prueba en la red local (dos laptops)
 
 1. Poner las dos laptops en la misma red. Tres formas:
@@ -157,6 +168,8 @@ por tanto, no debe producir una seña reconocida.
 | `--puerto` | 8000 | Puerto TCP del servidor |
 | `--fps` | 30 | Cuadros por segundo que se envían |
 | `--camara` | 0 | Índice de la cámara si hay varias |
+| `--ancho` | 640 | Resolución horizontal solicitada |
+| `--alto` | 480 | Resolución vertical solicitada |
 | `--simular` | — | Datos aleatorios del mismo tamaño, sin cámara |
 | `--duracion` | — | Segundos de envío en modo simulado |
 
@@ -220,11 +233,15 @@ python importar_videos.py --origen /home/walter/LESHO --salida dataset \
 ```bash
 python grabar_dataset.py --sena HOLA
 python grabar_dataset.py --sena GRACIAS --secuencias 30 --pausa 2
+python grabar_dataset.py --sena BUENOS_DIAS --secuencias 24 --pausa 4 --duracion 2
 ```
 
-Cada secuencia son 30 cuadros (~1 s). Antes de cada una hay una cuenta regresiva.
-Los archivos se guardan en `dataset/<SEÑA>/000.npy`, `001.npy`, … con forma
-`(30, 258)`. Si se vuelve a correr la misma seña, sigue numerando donde quedó.
+Cada archivo se guarda con 30 cuadros y forma `(30, 258)`. Por defecto la captura
+dura aproximadamente un segundo; para una seña más lenta usa `--duracion 2` o
+`--duracion 3`. El programa remuestrea la captura larga a 30 cuadros, por lo que
+no es necesario cambiar la arquitectura de la red. Antes de cada una hay una
+cuenta regresiva. Los archivos se guardan en `dataset/<SEÑA>/000.npy`, `001.npy`,
+… y la numeración continúa donde quedó.
 
 El nombre se normaliza (`baño` → `BANO`, `por favor` → `POR_FAVOR`) para que la carpeta
 no tenga tildes, eñes ni espacios.

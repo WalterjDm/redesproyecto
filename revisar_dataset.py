@@ -2,7 +2,8 @@
 
 Para cada seña cuenta las secuencias y señala las que conviene borrar y volver a
 grabar: archivos con la forma equivocada, o secuencias donde las manos no se vieron
-en muchos cuadros (el modelo aprendería de datos vacíos).
+en muchos cuadros. ``SIN_SENA`` también debe tener manos visibles; representa
+movimientos casuales sin ser una seña, no manos completamente ausentes.
 
 Uso:
     python revisar_dataset.py
