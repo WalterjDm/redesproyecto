@@ -26,7 +26,9 @@ El modelo se carga al arrancar, antes de aceptar conexiones (en frío tarda ~30 
 Si falta TensorFlow o la carpeta modelos/, el servidor avisa y sigue funcionando
 sin reconocimiento: la comunicación y las métricas de red no dependen del modelo.
 
-Página de estado: http://<IP-del-servidor>:8000/
+Página de estado:  http://<IP-del-servidor>:8000/
+Página del oyente: http://<IP-del-servidor>:8000/oyente  (para el celular: muestra
+las señas y la oración, y la lee en voz alta con la voz del navegador)
 """
 
 import argparse
@@ -54,6 +56,7 @@ reconocedor: Reconocedor | None = None
 estado_modelo = "desactivado"  # texto para la consola y la página de estado
 
 CARPETA_MODELOS = Path(__file__).resolve().parent / "modelos"
+PAGINA_OYENTE = Path(__file__).resolve().parent / "oyente.html"
 
 
 def cargar_reconocedor(desactivado: bool) -> None:
@@ -284,6 +287,7 @@ PAGINA = """<!doctype html>
 </style></head><body>
 <h1>Servidor del intérprete de señas</h1>
 <p><strong>Reconocimiento:</strong> __ESTADO_MODELO__</p>
+<p><a href="/oyente">Página del oyente</a> — abrirla en el celular para ver y escuchar las oraciones.</p>
 <p>Clientes conectados (se actualiza cada segundo):</p>
 <table><thead><tr><th>Cliente</th><th>Origen</th><th>Cuadros</th><th>Cuadros/s</th>
 <th>kbps</th><th>Perdidos</th></tr></thead><tbody id="filas"></tbody></table>
@@ -307,6 +311,16 @@ async def inicio():
     return PAGINA.replace("__ESTADO_MODELO__", html.escape(estado_modelo))
 
 
+@app.get("/oyente", response_class=HTMLResponse)
+async def oyente():
+    """Página para el celular del oyente. Se lee en cada pedido: si se edita
+    oyente.html, basta con recargar la página, sin reiniciar el servidor."""
+    try:
+        return PAGINA_OYENTE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return HTMLResponse("<h1>Falta oyente.html junto a servidor.py</h1>", status_code=404)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Servidor del intérprete de señas")
     parser.add_argument("--host", default="0.0.0.0",
@@ -327,6 +341,7 @@ def main():
         sugerida = salida or ips[0]
         print(f"Cliente:  python captura.py --servidor {sugerida} --puerto {args.puerto}")
         print(f"Estado:   http://{sugerida}:{args.puerto}/")
+        print(f"Oyente:   http://{sugerida}:{args.puerto}/oyente   (abrir en el celular)")
     else:
         print("No se encontró ninguna IPv4: revisa que el equipo esté conectado a una red.")
     uvicorn.run(app, host=args.host, port=args.puerto, log_level="warning")
