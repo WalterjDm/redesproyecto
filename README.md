@@ -171,8 +171,7 @@ El archivo de Packet Tracer está en la misma carpeta.
 | `--puerto` | 8000 | Puerto TCP del servidor |
 | `--fps` | 30 | Cuadros por segundo que se envían |
 | `--camara` | 0 | Índice de la cámara si hay varias |
-| `--ancho` | 640 | Resolución horizontal solicitada |
-| `--alto` | 480 | Resolución vertical solicitada |
+| `--sin-dibujar` | no | Oculta los landmarks para reducir carga visual |
 | `--simular` | — | Datos aleatorios del mismo tamaño, sin cámara |
 | `--duracion` | — | Segundos de envío en modo simulado |
 

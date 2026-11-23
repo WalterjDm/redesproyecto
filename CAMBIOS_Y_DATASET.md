@@ -321,6 +321,8 @@ Se mantuvo una versión sencilla sin paneles ni controles adicionales:
 - Linux limita el buffer de OpenCV a un cuadro para evitar retraso acumulado.
 - MediaPipe procesa la captura en vivo a un ancho interno de 480 píxeles.
 - La cámara, el dibujo y la interfaz conservan el flujo original.
+- Los landmarks se dibujan una vez cada dos cuadros para reducir carga visual.
+- `captura.py --sin-dibujar` permite desactivar completamente el dibujo de landmarks.
 - Los vectores siguen siendo `(258,)` y las ventanas siguen teniendo 30 cuadros.
 - Esta optimización no altera el modelo ni los archivos `.npy`.
 
@@ -374,6 +376,51 @@ El modelo actual contiene estas diez etiquetas:
 AYUDAR, BUENOS_DIAS, CAMINAR, CORRER, ENFERMO_ENFERMA,
 HABLAR, HOLA, QUERER, SALUDO, SIN_SENA
 ```
+
+### Corrección de HOLA y BUENOS_DIAS
+
+Los archivos de referencia entregados son:
+
+```text
+/home/walter/LESHO/correcciones/Hola.mp4
+/home/walter/LESHO/correcciones/buen día.mp4
+/home/walter/LESHO/correcciones/SALUDOS EN LESHO.pdf
+```
+
+Estos sirven como referencia visual. No deben usarse directamente como
+grabaciones propias sin verificar primero el movimiento completo:
+
+- `HOLA` debe hacerse según la señal corregida del video/PDF.
+- `BUENOS_DIAS` puede durar más de un segundo y debe realizarse con toda la
+  secuencia, no solo con el gesto final.
+- Ambos deben volver a grabarse con la cámara y la posición de la demostración.
+
+Antes de reentrenar conviene reemplazar las muestras antiguas de estas clases:
+
+```bash
+find dataset/HOLA -maxdepth 1 -type f -name '*.npy' -delete
+find dataset/BUENOS_DIAS -maxdepth 1 -type f -name '*.npy' -delete
+
+.venv/bin/python grabar_dataset.py \
+  --sena HOLA \
+  --secuencias 30 \
+  --pausa 4 \
+  --duracion 1
+
+.venv/bin/python grabar_dataset.py \
+  --sena BUENOS_DIAS \
+  --secuencias 30 \
+  --pausa 4 \
+  --duracion 2
+```
+
+La captura de `BUENOS_DIAS` se comprime internamente a 30 cuadros. Si al probar
+con cámara real se corta o no se reconoce al hacerlo despacio, vuelve a grabarla
+con `--duracion 1` y mantiene la ejecución completa dentro de ese tiempo.
+
+Si se importa el video `buen día.mp4`, el nombre normalizado sería
+`BUEN_DIA`, no `BUENOS_DIAS`. Por eso se debe conservar el nombre explícito
+`BUENOS_DIAS` al grabar manualmente.
 
 La última validación registrada antes de las nuevas grabaciones quedó entre
 91.7% y 95.8%. Es una métrica orientativa:
