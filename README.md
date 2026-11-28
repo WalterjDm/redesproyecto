@@ -232,6 +232,19 @@ python importar_videos.py --origen /home/walter/LESHO --salida dataset \
   --solo HOLA AYUDAR QUERER ENFERMO CAMINAR
 ```
 
+Para importar videos de ZIPs de WhatsApp, el nombre de la carpeta contenedora
+se usa como etiqueta. `--solo` es obligatorio con `--incluir-zips` para evitar
+importar por accidente archivos de frases completas:
+
+```bash
+python importar_videos.py --origen /home/walter/LESHO --salida dataset \
+  --incluir-zips \
+  --solo ADIOS BIEN BUENAS_TARDES BUENO ENTENDER GRACIAS NECESITAR NO PODER POR_FAVOR SI YO
+```
+
+Los ZIPs grandes de colecciones completas no se leen salvo que su carpeta coincida
+con una etiqueta incluida en `--solo`.
+
 ```bash
 python grabar_dataset.py --sena HOLA
 python grabar_dataset.py --sena GRACIAS --secuencias 30 --pausa 2

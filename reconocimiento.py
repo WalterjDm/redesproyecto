@@ -13,7 +13,8 @@ FORMA = (30, 258)
 class Reconocedor:
     """Carga el modelo LSTM y clasifica ventanas de 30 cuadros."""
 
-    def __init__(self, carpeta: Path = Path("modelos"), confianza_minima: float = 0.55):
+    def __init__(self, carpeta: Path = Path("modelos"), confianza_minima: float = 0.70,
+                 margen_minimo: float = 0.08):
         try:
             from tensorflow import keras
         except ImportError as error:
@@ -41,6 +42,7 @@ class Reconocedor:
         if len(self.etiquetas) < 2 or self.media.shape != (258,) or self.desviacion.shape != (258,):
             raise RuntimeError("Los archivos del modelo tienen un formato incompatible.")
         self.confianza_minima = confianza_minima
+        self.margen_minimo = margen_minimo
         self._calentar()
 
     def _calentar(self) -> None:
@@ -52,9 +54,13 @@ class Reconocedor:
             raise ValueError(f"Ventana {ventana.shape}; se esperaba {FORMA}.")
         entrada = ((ventana.astype(np.float32) - self.media) / self.desviacion)[None, ...]
         probabilidades = self.modelo.predict(entrada, verbose=0)[0]
-        indice = int(np.argmax(probabilidades))
+        mejores = np.argsort(probabilidades)[-2:]
+        indice = int(mejores[-1])
         confianza = float(probabilidades[indice])
-        etiqueta = self.etiquetas[indice] if confianza >= self.confianza_minima else None
+        segunda = float(probabilidades[int(mejores[-2])])
+        margen = confianza - segunda
+        aceptable = confianza >= self.confianza_minima and margen >= self.margen_minimo
+        etiqueta = self.etiquetas[indice] if aceptable else None
         return etiqueta, confianza
 
 
@@ -65,8 +71,8 @@ class VentanaSena:
         self,
         reconocedor: Reconocedor,
         salto: int = 6,
-        repeticion_s: float = 2.5,
-        minimo_manos: float = 0.6,
+        repeticion_s: float = 3.5,
+        minimo_manos: float = 0.7,
     ):
         self.reconocedor = reconocedor
         self.cuadros: deque[np.ndarray] = deque(maxlen=FORMA[0])

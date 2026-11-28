@@ -1,12 +1,24 @@
 [
+  "ADIOS",
   "AYUDAR",
+  "BIEN",
+  "BUENAS_TARDES",
+  "BUENO",
   "BUENOS_DIAS",
   "CAMINAR",
   "CORRER",
   "ENFERMO_ENFERMA",
+  "ENTENDER",
+  "GRACIAS",
   "HABLAR",
   "HOLA",
+  "NECESITAR",
+  "NO",
+  "PODER",
+  "POR_FAVOR",
   "QUERER",
   "SALUDO",
-  "SIN_SENA"
+  "SI",
+  "SIN_SENA",
+  "YO"
 ]

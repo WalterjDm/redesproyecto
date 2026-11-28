@@ -103,8 +103,34 @@ El importador:
 - usa ventanas separadas por 15 cuadros;
 - descarta ventanas con pocas manos visibles.
 
+Para los ZIPs de WhatsApp se usa el nombre de la carpeta contenedora como
+etiqueta. Debe activarse `--incluir-zips` y limitarse con `--solo`; así los ZIPs
+de `frases breves/` no se agregan por accidente como clases aisladas. Cada ZIP
+seleccionado aporta hasta cuatro videos por seña, además de cualquier video suelto
+que coincida con la etiqueta. La meta sigue siendo reunir 20–30 secuencias
+diversas por clase, incluyendo grabaciones propias.
+
 No importes en esta etapa videos de diálogos, oraciones completas o abecedario,
 porque el modelo actual reconoce señas aisladas.
+
+Vocabulario nuevo del lote:
+
+```text
+ADIOS, BIEN, BUENAS_TARDES, BUENO, ENTENDER, GRACIAS,
+NECESITAR, NO, PODER, POR_FAVOR, SI, YO
+```
+
+`AYUDAR` y `QUERER` se omiten de este lote porque ya existen en el dataset.
+Las frases completas se reservan para una futura arquitectura de reconocimiento
+secuencial.
+
+Importación realizada: las nuevas clases tienen 17–30 secuencias útiles cada una;
+`PODER` tiene 19 y `SI` 17, por debajo de la meta de unas 30. Se reentrenó el
+modelo con las 22 clases; la validación aleatoria dio 95.1%, pero es orientativa
+porque ventanas del mismo video pueden quedar tanto en entrenamiento como en
+validación. En una comprobación rápida de las secuencias importadas, `SI` fue la
+clase más probable en 14 de 17 casos, pero su confianza media fue 61% y el umbral
+actual es 70%; conviene volver a grabarla antes de confiar en su reconocimiento.
 
 Para una nueva seña, por ejemplo `GRACIAS`:
 
@@ -112,6 +138,7 @@ Para una nueva seña, por ejemplo `GRACIAS`:
 .venv/bin/python importar_videos.py \
   --origen /home/walter/LESHO \
   --salida dataset \
+  --incluir-zips \
   --solo GRACIAS
 ```
 
@@ -248,6 +275,18 @@ Si las señas reales se confunden, primero:
 La confirmación en tiempo real ya exige 3 predicciones consecutivas iguales
 antes de enviar una seña. Esto reduce falsas positivas, pero no corrige datos
 deficientes ni señas que realmente se parezcan en sus landmarks.
+
+### Filtro de estabilidad en vivo
+
+Para reducir palabras distintas confundidas durante la cámara:
+
+- la confianza mínima pasó de 55% a 70%;
+- además de la confianza, la clase ganadora debe superar a la segunda por al menos 8%;
+- se exigen 3 predicciones consecutivas iguales;
+- se requieren manos visibles en al menos 70% de la ventana;
+- una misma seña no vuelve a anunciarse antes de 3.5 segundos;
+- las pruebas con archivos `.npy` no deben servir como única medida: deben probarse
+  también con movimiento real frente a la cámara.
 
 `--excluir SALUDO` deja la carpeta intacta, pero no incluye esa etiqueta en el
 modelo. Es útil si dos señas son visualmente muy parecidas, como `HOLA` y `SALUDO`.
