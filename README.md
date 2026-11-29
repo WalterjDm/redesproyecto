@@ -20,7 +20,7 @@ captura; solo viajan 258 números por cuadro.
 |---|---|
 | `extractor.py` | Detecta postura y manos con MediaPipe y arma el vector de 258 valores (postura 132, mano izquierda 63, mano derecha 63). |
 | `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Muestra como subtítulo la seña y la oración que manda el servidor. Tiene modo `--simular` (sin cámara). |
-| `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayuda.") y detectan el fin de la oración (manos abajo ~1 s). |
+| `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayudarte.") y detectan el fin de la oración (manos abajo ~1 s). |
 | `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
 | `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
 | `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
@@ -89,7 +89,7 @@ baja las manos ~1 s, la oración armada:
 Seña detectada: HOLA | confianza: 97.7%
 Seña detectada: QUERER | confianza: 85.8%
 Seña detectada: AYUDAR | confianza: 92.0%
-Oración: Hola, quiero ayuda.  (HOLA + QUERER + AYUDAR)
+Oración: Hola, quiero ayudarte.  (HOLA + QUERER + AYUDAR)
 ```
 
 Las dos cosas se envían a **todos los clientes conectados**. La ventana de la cámara las
@@ -171,8 +171,7 @@ El archivo de Packet Tracer está en la misma carpeta.
 | `--puerto` | 8000 | Puerto TCP del servidor |
 | `--fps` | 30 | Cuadros por segundo que se envían |
 | `--camara` | 0 | Índice de la cámara si hay varias |
-| `--ancho` | 640 | Resolución horizontal solicitada |
-| `--alto` | 480 | Resolución vertical solicitada |
+| `--sin-dibujar` | no | Oculta los landmarks para reducir carga visual |
 | `--simular` | — | Datos aleatorios del mismo tamaño, sin cámara |
 | `--duracion` | — | Segundos de envío en modo simulado |
 
@@ -233,6 +232,19 @@ python importar_videos.py --origen /home/walter/LESHO --salida dataset \
   --solo HOLA AYUDAR QUERER ENFERMO CAMINAR
 ```
 
+Para importar videos de ZIPs de WhatsApp, el nombre de la carpeta contenedora
+se usa como etiqueta. `--solo` es obligatorio con `--incluir-zips` para evitar
+importar por accidente archivos de frases completas:
+
+```bash
+python importar_videos.py --origen /home/walter/LESHO --salida dataset \
+  --incluir-zips \
+  --solo ADIOS BIEN BUENAS_TARDES BUENO ENTENDER GRACIAS NECESITAR NO PODER POR_FAVOR SI YO
+```
+
+Los ZIPs grandes de colecciones completas no se leen salvo que su carpeta coincida
+con una etiqueta incluida en `--solo`.
+
 ```bash
 python grabar_dataset.py --sena HOLA
 python grabar_dataset.py --sena GRACIAS --secuencias 30 --pausa 2
@@ -275,10 +287,14 @@ El servidor envía a todos los clientes cada seña reconocida y cada oración:
 
 ```json
 {"tipo": "traduccion", "sena": "HOLA", "confianza": 0.977}
-{"tipo": "oracion", "texto": "Hola, quiero ayuda.", "senas": ["HOLA", "QUERER", "AYUDAR"]}
+{"tipo": "oracion", "texto": "Hola, quiero ayudarte.", "senas": ["HOLA", "QUERER", "AYUDAR"]}
 ```
 
-Reglas de las oraciones (`oraciones.py`): los saludos van al inicio (`HOLA`, `BUENOS_DIAS`);
-`QUERER` + verbo → "quiero caminar/correr/hablar"; `QUERER` + `AYUDAR` → "quiero ayuda";
-`AYUDAR` sola → "necesito ayuda"; `ENFERMO_ENFERMA` → "me siento mal" (la seña no indica
-el género). Las repeticiones seguidas se cuentan una vez.
+Reglas de las oraciones (`oraciones.py`): saludos como `HOLA`, `BUENOS_DIAS` y
+`BUENAS_TARDES`; `ADIOS` → "Adiós"; `YO` + `PODER` + verbo → "Yo puedo caminar";
+`YO` + `NECESITAR` + `AYUDAR` → "Yo necesito ayuda"; `NO` + `ENTENDER` → "No entiendo";
+`SI` + `ENTENDER` → "Sí, entiendo"; `QUERER` + `AYUDAR` → "quiero ayudarte";
+`YO` + `PODER` + `AYUDAR` → "¿Me puedes ayudar?"; `AYUDAR` sola → "necesito ayuda";
+`ENFERMO_ENFERMA` → "me siento mal" (la seña no indica el género). Las repeticiones
+seguidas se cuentan una vez. La frase "Estoy bien" queda pendiente hasta incorporar
+`ESTAR` como seña reconocida.

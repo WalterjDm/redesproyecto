@@ -7,15 +7,23 @@ Uso:
     python importar_videos.py --origen /home/walter/LESHO
     python importar_videos.py --origen /home/walter/LESHO \
         --salida dataset --max-ventanas 6 --paso 15
+    python importar_videos.py --origen /home/walter/LESHO \
+        --incluir-zips --solo ADIOS BIEN BUENAS_TARDES
 
 Los videos originales no se modifican. Para evitar que una sola fuente domine el
 dataset, por defecto se generan como máximo seis ventanas por video.
 """
 
 import argparse
+from contextlib import contextmanager
 import re
+import shutil
+import tempfile
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterator
+from zipfile import BadZipFile, ZipFile
 
 # extractor debe importarse antes que cv2 por la configuración del backend de cámara.
 from extractor import Extractor
@@ -42,11 +50,63 @@ def siguiente_indice(carpeta: Path) -> int:
     return max(existentes, default=-1) + 1
 
 
-def videos_en(origen: Path) -> list[Path]:
+@dataclass(frozen=True)
+class FuenteVideo:
+    ruta: Path
+    etiqueta: str
+    miembro_zip: str | None = None
+
+    @property
+    def descripcion(self) -> str:
+        if self.miembro_zip is None:
+            return self.ruta.name
+        return f"{self.ruta.parent.name}/{Path(self.miembro_zip).name}"
+
+
+def videos_en(
+    origen: Path, etiquetas_permitidas: set[str], incluir_zips: bool
+) -> list[FuenteVideo]:
+    fuentes = [
+        FuenteVideo(ruta, normalizar_sena(ruta.stem))
+        for ruta in origen.rglob("*")
+        if ruta.is_file()
+        and ruta.suffix.lower() in EXTENSIONES
+        and normalizar_sena(ruta.stem) in etiquetas_permitidas
+    ]
+    if incluir_zips:
+        for archivo_zip in sorted(origen.rglob("*.zip")):
+            etiqueta = normalizar_sena(archivo_zip.parent.name)
+            if etiqueta not in etiquetas_permitidas:
+                continue
+            with ZipFile(archivo_zip) as archivo:
+                fuentes.extend(
+                    FuenteVideo(archivo_zip, etiqueta, info.filename)
+                    for info in archivo.infolist()
+                    if Path(info.filename).suffix.lower() in EXTENSIONES
+                )
     return sorted(
-        ruta for ruta in origen.rglob("*")
-        if ruta.is_file() and ruta.suffix.lower() in EXTENSIONES
+        fuentes,
+        key=lambda fuente: (
+            fuente.etiqueta, str(fuente.ruta), fuente.miembro_zip or ""
+        ),
     )
+
+
+@contextmanager
+def preparar_video(fuente: FuenteVideo) -> Iterator[Path]:
+    if fuente.miembro_zip is None:
+        yield fuente.ruta
+        return
+
+    with ZipFile(fuente.ruta) as archivo:
+        with archivo.open(fuente.miembro_zip) as origen:
+            with tempfile.TemporaryDirectory(prefix="lesho-video-") as temporal:
+                ruta_temporal = Path(temporal) / (
+                    "video" + Path(fuente.miembro_zip).suffix.lower()
+                )
+                with ruta_temporal.open("wb") as destino:
+                    shutil.copyfileobj(origen, destino)
+                yield ruta_temporal
 
 
 def extraer_landmarks(ruta: Path, extractor: Extractor) -> np.ndarray:
@@ -115,6 +175,8 @@ def main() -> None:
                         help="Máximo por video; use 0 para no limitar")
     parser.add_argument("--min-manos", type=float, default=0.7,
                         help="Fracción mínima de cuadros con manos visibles")
+    parser.add_argument("--incluir-zips", action="store_true",
+                        help="Leer videos de ZIPs usando el nombre de su carpeta como etiqueta")
     parser.add_argument("--solo", nargs="+", metavar="SEÑA",
                         help="Importar únicamente estas etiquetas normalizadas")
     args = parser.parse_args()
@@ -127,36 +189,41 @@ def main() -> None:
         raise SystemExit("--max-ventanas no puede ser negativo")
     if not 0 <= args.min_manos <= 1:
         raise SystemExit("--min-manos debe estar entre 0 y 1")
+    if args.incluir_zips and not args.solo:
+        raise SystemExit("--incluir-zips requiere --solo para evitar importar frases por error")
 
-    videos = videos_en(args.origen)
+    etiquetas_permitidas = {
+        normalizar_sena(etiqueta) for etiqueta in args.solo or []
+    }
+    if not etiquetas_permitidas:
+        etiquetas_permitidas = {
+            normalizar_sena(ruta.stem)
+            for ruta in args.origen.rglob("*")
+            if ruta.is_file() and ruta.suffix.lower() in EXTENSIONES
+        }
+    videos = videos_en(args.origen, etiquetas_permitidas, args.incluir_zips)
     if not videos:
         raise SystemExit(f"No se encontraron videos en {args.origen}")
-    etiquetas_permitidas = {normalizar_sena(etiqueta) for etiqueta in args.solo or []}
-    if etiquetas_permitidas:
-        videos = [
-            video for video in videos
-            if normalizar_sena(video.stem) in etiquetas_permitidas
-        ]
-    if not videos:
-        raise SystemExit("Ningún video coincide con --solo")
 
     max_ventanas = args.max_ventanas or None
     extractor = Extractor()
     totales: dict[str, int] = {}
     try:
-        for numero, video in enumerate(videos, 1):
-            etiqueta = normalizar_sena(video.stem)
+        for numero, fuente in enumerate(videos, 1):
+            etiqueta = fuente.etiqueta
             try:
-                cuadros = extraer_landmarks(video, extractor)
-                guardadas = guardar_ventanas(
-                    cuadros, args.salida / etiqueta, args.paso, max_ventanas,
-                    args.min_manos
-                )
-            except (OSError, RuntimeError, ValueError) as error:
-                print(f"[{numero}/{len(videos)}] OMITIDO {video.name}: {error}")
+                with preparar_video(fuente) as ruta_video:
+                    cuadros = extraer_landmarks(ruta_video, extractor)
+                    guardadas = guardar_ventanas(
+                        cuadros, args.salida / etiqueta, args.paso, max_ventanas,
+                        args.min_manos
+                    )
+            except (OSError, RuntimeError, ValueError, BadZipFile) as error:
+                print(f"[{numero}/{len(videos)}] OMITIDO "
+                      f"{fuente.descripcion}: {error}")
                 continue
             totales[etiqueta] = totales.get(etiqueta, 0) + guardadas
-            print(f"[{numero}/{len(videos)}] {video.name} -> "
+            print(f"[{numero}/{len(videos)}] {fuente.descripcion} -> "
                   f"{etiqueta}: {guardadas} ventanas")
     finally:
         extractor.cerrar()

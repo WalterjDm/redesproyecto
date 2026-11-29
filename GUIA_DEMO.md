@@ -276,7 +276,7 @@ ping <IP de la Laptop B>
    AYUDAR**, con las manos abajo un momento entre seña y seña, y al final **bajar las
    manos ~1 segundo**:
    - abajo de la imagen aparece cada seña como subtítulo y luego la oración,
-     *"Hola, quiero ayuda."*;
+     *"Hola, quiero ayudarte."*;
    - en el **celular** aparece cada seña abajo y luego la oración en grande, y se
      escucha en voz alta;
    - la consola del servidor muestra `Seña detectada: ...` y `Oración: ...`.

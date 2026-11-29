@@ -103,8 +103,34 @@ El importador:
 - usa ventanas separadas por 15 cuadros;
 - descarta ventanas con pocas manos visibles.
 
+Para los ZIPs de WhatsApp se usa el nombre de la carpeta contenedora como
+etiqueta. Debe activarse `--incluir-zips` y limitarse con `--solo`; así los ZIPs
+de `frases breves/` no se agregan por accidente como clases aisladas. Cada ZIP
+seleccionado aporta hasta cuatro videos por seña, además de cualquier video suelto
+que coincida con la etiqueta. La meta sigue siendo reunir 20–30 secuencias
+diversas por clase, incluyendo grabaciones propias.
+
 No importes en esta etapa videos de diálogos, oraciones completas o abecedario,
 porque el modelo actual reconoce señas aisladas.
+
+Vocabulario nuevo del lote:
+
+```text
+ADIOS, BIEN, BUENAS_TARDES, BUENO, ENTENDER, GRACIAS,
+NECESITAR, NO, PODER, POR_FAVOR, SI, YO
+```
+
+`AYUDAR` y `QUERER` se omiten de este lote porque ya existen en el dataset.
+Las frases completas se reservan para una futura arquitectura de reconocimiento
+secuencial.
+
+Importación realizada: las nuevas clases tienen 17–30 secuencias útiles cada una;
+`PODER` tiene 19 y `SI` 17, por debajo de la meta de unas 30. Se reentrenó el
+modelo con las 22 clases; la validación aleatoria dio 95.1%, pero es orientativa
+porque ventanas del mismo video pueden quedar tanto en entrenamiento como en
+validación. En una comprobación rápida de las secuencias importadas, `SI` fue la
+clase más probable en 14 de 17 casos, pero su confianza media fue 61% y el umbral
+actual es 70%; conviene volver a grabarla antes de confiar en su reconocimiento.
 
 Para una nueva seña, por ejemplo `GRACIAS`:
 
@@ -112,6 +138,7 @@ Para una nueva seña, por ejemplo `GRACIAS`:
 .venv/bin/python importar_videos.py \
   --origen /home/walter/LESHO \
   --salida dataset \
+  --incluir-zips \
   --solo GRACIAS
 ```
 
@@ -249,6 +276,18 @@ La confirmación en tiempo real ya exige 3 predicciones consecutivas iguales
 antes de enviar una seña. Esto reduce falsas positivas, pero no corrige datos
 deficientes ni señas que realmente se parezcan en sus landmarks.
 
+### Filtro de estabilidad en vivo
+
+Para reducir palabras distintas confundidas durante la cámara:
+
+- la confianza mínima pasó de 55% a 70%;
+- además de la confianza, la clase ganadora debe superar a la segunda por al menos 8%;
+- se exigen 3 predicciones consecutivas iguales;
+- se requieren manos visibles en al menos 70% de la ventana;
+- una misma seña no vuelve a anunciarse antes de 3.5 segundos;
+- las pruebas con archivos `.npy` no deben servir como única medida: deben probarse
+  también con movimiento real frente a la cámara.
+
 `--excluir SALUDO` deja la carpeta intacta, pero no incluye esa etiqueta en el
 modelo. Es útil si dos señas son visualmente muy parecidas, como `HOLA` y `SALUDO`.
 
@@ -321,6 +360,8 @@ Se mantuvo una versión sencilla sin paneles ni controles adicionales:
 - Linux limita el buffer de OpenCV a un cuadro para evitar retraso acumulado.
 - MediaPipe procesa la captura en vivo a un ancho interno de 480 píxeles.
 - La cámara, el dibujo y la interfaz conservan el flujo original.
+- Los landmarks se dibujan una vez cada dos cuadros para reducir carga visual.
+- `captura.py --sin-dibujar` permite desactivar completamente el dibujo de landmarks.
 - Los vectores siguen siendo `(258,)` y las ventanas siguen teniendo 30 cuadros.
 - Esta optimización no altera el modelo ni los archivos `.npy`.
 
@@ -374,6 +415,51 @@ El modelo actual contiene estas diez etiquetas:
 AYUDAR, BUENOS_DIAS, CAMINAR, CORRER, ENFERMO_ENFERMA,
 HABLAR, HOLA, QUERER, SALUDO, SIN_SENA
 ```
+
+### Corrección de HOLA y BUENOS_DIAS
+
+Los archivos de referencia entregados son:
+
+```text
+/home/walter/LESHO/correcciones/Hola.mp4
+/home/walter/LESHO/correcciones/buen día.mp4
+/home/walter/LESHO/correcciones/SALUDOS EN LESHO.pdf
+```
+
+Estos sirven como referencia visual. No deben usarse directamente como
+grabaciones propias sin verificar primero el movimiento completo:
+
+- `HOLA` debe hacerse según la señal corregida del video/PDF.
+- `BUENOS_DIAS` puede durar más de un segundo y debe realizarse con toda la
+  secuencia, no solo con el gesto final.
+- Ambos deben volver a grabarse con la cámara y la posición de la demostración.
+
+Antes de reentrenar conviene reemplazar las muestras antiguas de estas clases:
+
+```bash
+find dataset/HOLA -maxdepth 1 -type f -name '*.npy' -delete
+find dataset/BUENOS_DIAS -maxdepth 1 -type f -name '*.npy' -delete
+
+.venv/bin/python grabar_dataset.py \
+  --sena HOLA \
+  --secuencias 30 \
+  --pausa 4 \
+  --duracion 1
+
+.venv/bin/python grabar_dataset.py \
+  --sena BUENOS_DIAS \
+  --secuencias 30 \
+  --pausa 4 \
+  --duracion 2
+```
+
+La captura de `BUENOS_DIAS` se comprime internamente a 30 cuadros. Si al probar
+con cámara real se corta o no se reconoce al hacerlo despacio, vuelve a grabarla
+con `--duracion 1` y mantiene la ejecución completa dentro de ese tiempo.
+
+Si se importa el video `buen día.mp4`, el nombre normalizado sería
+`BUEN_DIA`, no `BUENOS_DIAS`. Por eso se debe conservar el nombre explícito
+`BUENOS_DIAS` al grabar manualmente.
 
 La última validación registrada antes de las nuevas grabaciones quedó entre
 91.7% y 95.8%. Es una métrica orientativa:
