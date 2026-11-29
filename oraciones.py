@@ -3,7 +3,7 @@
 Dos piezas:
 
 - armar_oracion(senas): reglas y plantillas para el vocabulario del proyecto.
-  HOLA + QUERER + AYUDAR → "Hola, quiero ayuda."
+  HOLA + QUERER + AYUDAR → "Hola, quiero ayudarte."
 - Acumulador: junta las señas que llegan del modelo y decide cuándo terminó la
   oración. La oración se cierra cuando las manos dejan de verse durante
   PAUSA_MANOS_S segundos (el usuario bajó las manos) o, como respaldo, cuando pasan
@@ -13,7 +13,7 @@ No depende de TensorFlow ni de la red: se puede probar solo.
 
 Decisiones del equipo (17 nov 2026):
 - ENFERMO_ENFERMA se lee "me siento mal": la seña no indica el género de quien la hace.
-- AYUDAR sola se lee "necesito ayuda"; QUERER + AYUDAR, "quiero ayuda".
+- AYUDAR sola se lee "necesito ayuda"; QUERER + AYUDAR, "quiero ayudarte".
 """
 
 PAUSA_MANOS_S = 1.0     # manos abajo durante este tiempo → fin de la oración
@@ -24,12 +24,18 @@ SALUDOS = {
     "HOLA": "hola",
     "SALUDO": "hola",
     "BUENOS_DIAS": "buenos días",
+    "BUENAS_TARDES": "buenas tardes",
+}
+
+DESPEDIDAS = {
+    "ADIOS": "adiós",
 }
 
 # Verbos que después de QUERER van en infinitivo: "quiero caminar".
 VERBOS = {
     "CAMINAR": "caminar",
     "CORRER": "correr",
+    "ENTENDER": "entender",
     "HABLAR": "hablar",
 }
 
@@ -41,7 +47,7 @@ FRASES = {
 
 # Lo que va después de "quiero" cuando no es un verbo de la tabla VERBOS.
 DESPUES_DE_QUERER = {
-    "AYUDAR": "ayuda",
+    "AYUDAR": "ayudarte",
 }
 
 IGNORADAS = {"SIN_SENA"}  # nunca deberían llegar, pero si llegan no se leen
@@ -56,7 +62,23 @@ def armar_oracion(senas: list[str]) -> str | None:
     """Arma una oración a partir de las señas, en el orden en que se hicieron.
 
     >>> armar_oracion(["HOLA", "QUERER", "AYUDAR"])
-    'Hola, quiero ayuda.'
+    'Hola, quiero ayudarte.'
+    >>> armar_oracion(["YO", "NECESITAR", "AYUDAR"])
+    'Yo necesito ayuda.'
+    >>> armar_oracion(["YO", "PODER", "CAMINAR"])
+    'Yo puedo caminar.'
+    >>> armar_oracion(["YO", "PODER", "AYUDAR"])
+    '¿Me puedes ayudar?'
+    >>> armar_oracion(["NO", "ENTENDER"])
+    'No entiendo.'
+    >>> armar_oracion(["YO", "QUERER", "ENTENDER"])
+    'Yo quiero entender.'
+    >>> armar_oracion(["SI", "ENTENDER"])
+    'Sí, entiendo.'
+    >>> armar_oracion(["BUENAS_TARDES"])
+    'Buenas tardes.'
+    >>> armar_oracion(["ADIOS"])
+    'Adiós.'
     """
     # Quitar señas ignoradas y repeticiones seguidas (HOLA HOLA → HOLA).
     limpias: list[str] = []
@@ -73,9 +95,34 @@ def armar_oracion(senas: list[str]) -> str | None:
     while i < len(limpias):
         sena = limpias[i]
         siguiente = limpias[i + 1] if i + 1 < len(limpias) else None
+        tercera = limpias[i + 2] if i + 2 < len(limpias) else None
 
         if sena in SALUDOS:
             partes.append(SALUDOS[sena])
+        elif sena in DESPEDIDAS:
+            partes.append(DESPEDIDAS[sena])
+        elif sena == "NO" and siguiente == "ENTENDER":
+            partes.append("no entiendo")
+            i += 1
+        elif sena == "SI" and siguiente == "ENTENDER":
+            partes.append("sí, entiendo")
+            i += 1
+        elif sena == "YO" and siguiente == "PODER" and tercera == "AYUDAR":
+            partes.append("¿me puedes ayudar?")
+            i += 2
+        elif sena == "YO" and siguiente == "NECESITAR":
+            if tercera == "AYUDAR":
+                partes.append("yo necesito ayuda")
+                i += 2
+            else:
+                partes.append("yo necesito")
+                i += 1
+        elif sena == "YO" and siguiente == "PODER" and tercera in VERBOS:
+            partes.append(f"yo puedo {VERBOS[tercera]}")
+            i += 2
+        elif sena == "YO" and siguiente == "QUERER" and tercera in VERBOS:
+            partes.append(f"yo quiero {VERBOS[tercera]}")
+            i += 2
         elif sena == "QUERER":
             if siguiente in VERBOS:
                 partes.append(f"quiero {VERBOS[siguiente]}")
@@ -94,7 +141,13 @@ def armar_oracion(senas: list[str]) -> str | None:
         i += 1
 
     oracion = ", ".join(partes)
-    return oracion[0].upper() + oracion[1:] + "."
+    if oracion.startswith(("¿", "¡")):
+        oracion = oracion[0] + oracion[1].upper() + oracion[2:]
+    else:
+        oracion = oracion[0].upper() + oracion[1:]
+    if not oracion.endswith((".", "?", "!")):
+        oracion += "."
+    return oracion
 
 
 class Acumulador:
