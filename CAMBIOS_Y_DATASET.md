@@ -360,7 +360,8 @@ Se mantuvo una versión sencilla sin paneles ni controles adicionales:
 - Linux limita el buffer de OpenCV a un cuadro para evitar retraso acumulado.
 - MediaPipe procesa la captura en vivo a un ancho interno de 480 píxeles.
 - La cámara, el dibujo y la interfaz conservan el flujo original.
-- Los landmarks se dibujan una vez cada dos cuadros para reducir carga visual.
+- Los landmarks se dibujan en todos los cuadros: dibujarlos uno sí y otro no los hacía
+  parpadear, porque cada cuadro se muestra en la ventana.
 - `captura.py --sin-dibujar` permite desactivar completamente el dibujo de landmarks.
 - Los vectores siguen siendo `(258,)` y las ventanas siguen teniendo 30 cuadros.
 - Esta optimización no altera el modelo ni los archivos `.npy`.

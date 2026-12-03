@@ -294,7 +294,10 @@ Reglas de las oraciones (`oraciones.py`): saludos como `HOLA`, `BUENOS_DIAS` y
 `BUENAS_TARDES`; `ADIOS` → "Adiós"; `YO` + `PODER` + verbo → "Yo puedo caminar";
 `YO` + `NECESITAR` + `AYUDAR` → "Yo necesito ayuda"; `NO` + `ENTENDER` → "No entiendo";
 `SI` + `ENTENDER` → "Sí, entiendo"; `QUERER` + `AYUDAR` → "quiero ayudarte";
-`YO` + `PODER` + `AYUDAR` → "¿Me puedes ayudar?"; `AYUDAR` sola → "necesito ayuda";
+`YO` + `PODER` + `AYUDAR` → "Yo puedo ayudar"; `AYUDAR` sola → "necesito ayuda";
+`QUERER`, `NECESITAR` y `PODER` se conjugan aunque el modelo pierda `YO`
+(`NECESITAR` + `AYUDAR` → "Necesito ayuda"), y `NO` delante del verbo lo niega
+(`YO` + `NO` + `PODER` + `CAMINAR` → "Yo no puedo caminar");
 `ENFERMO_ENFERMA` → "me siento mal" (la seña no indica el género). Las repeticiones
 seguidas se cuentan una vez. La frase "Estoy bien" queda pendiente hasta incorporar
 `ESTAR` como seña reconocida.

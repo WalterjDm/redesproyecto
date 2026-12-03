@@ -13,7 +13,13 @@ No depende de TensorFlow ni de la red: se puede probar solo.
 
 Decisiones del equipo (17 nov 2026):
 - ENFERMO_ENFERMA se lee "me siento mal": la seña no indica el género de quien la hace.
-- AYUDAR sola se lee "necesito ayuda"; QUERER + AYUDAR, "quiero ayudarte".
+- AYUDAR sola se lee "necesito ayuda".
+
+Decisiones del equipo (dic 2026, con el vocabulario de 22 señas):
+- QUERER + AYUDAR se lee "quiero ayudarte".
+- QUERER, NECESITAR y PODER se conjugan en primera persona aunque falte YO, y YO y
+  NO delante del verbo forman una sola frase: YO + NO + PODER + CAMINAR → "Yo no puedo
+  caminar". YO + PODER + AYUDAR se lee literal: "Yo puedo ayudar".
 """
 
 PAUSA_MANOS_S = 1.0     # manos abajo durante este tiempo → fin de la oración
@@ -31,7 +37,7 @@ DESPEDIDAS = {
     "ADIOS": "adiós",
 }
 
-# Verbos que después de QUERER van en infinitivo: "quiero caminar".
+# Verbos que después de QUERER, PODER o NECESITAR van en infinitivo: "quiero caminar".
 VERBOS = {
     "CAMINAR": "caminar",
     "CORRER": "correr",
@@ -45,9 +51,27 @@ FRASES = {
     "ENFERMO_ENFERMA": "me siento mal",
 }
 
-# Lo que va después de "quiero" cuando no es un verbo de la tabla VERBOS.
+# Lo que va después de cada verbo modal cuando no es un verbo de la tabla VERBOS.
 DESPUES_DE_QUERER = {
     "AYUDAR": "ayudarte",
+}
+DESPUES_DE_NECESITAR = {
+    "AYUDAR": "ayuda",
+}
+DESPUES_DE_PODER = {
+    "AYUDAR": "ayudar",
+}
+
+# Verbos modales: la seña, cómo se conjuga en primera persona y qué puede seguirle.
+MODALES = {
+    "QUERER": ("quiero", DESPUES_DE_QUERER),
+    "NECESITAR": ("necesito", DESPUES_DE_NECESITAR),
+    "PODER": ("puedo", DESPUES_DE_PODER),
+}
+
+# Palabras sueltas cuyo texto no sale de pasar el nombre a minúsculas.
+PALABRAS = {
+    "SI": "sí",
 }
 
 IGNORADAS = {"SIN_SENA"}  # nunca deberían llegar, pero si llegan no se leen
@@ -55,7 +79,21 @@ IGNORADAS = {"SIN_SENA"}  # nunca deberían llegar, pero si llegan no se leen
 
 def _texto_sena(sena: str) -> str:
     """Texto de una seña que no tiene regla: el nombre en minúsculas."""
+    if sena in PALABRAS:
+        return PALABRAS[sena]
     return sena.replace("_", " ").lower()
+
+
+def _verbo_modal(limpias: list[str], i: int) -> tuple[str, int]:
+    """Conjuga el verbo modal de la posición i y, si lo hay, el complemento que le
+    sigue. Devuelve el texto y cuántas señas usó."""
+    conjugado, complementos = MODALES[limpias[i]]
+    siguiente = limpias[i + 1] if i + 1 < len(limpias) else None
+    if siguiente in VERBOS:
+        return f"{conjugado} {VERBOS[siguiente]}", 2
+    if siguiente in complementos:
+        return f"{conjugado} {complementos[siguiente]}", 2
+    return conjugado, 1
 
 
 def armar_oracion(senas: list[str]) -> str | None:
@@ -68,7 +106,7 @@ def armar_oracion(senas: list[str]) -> str | None:
     >>> armar_oracion(["YO", "PODER", "CAMINAR"])
     'Yo puedo caminar.'
     >>> armar_oracion(["YO", "PODER", "AYUDAR"])
-    '¿Me puedes ayudar?'
+    'Yo puedo ayudar.'
     >>> armar_oracion(["NO", "ENTENDER"])
     'No entiendo.'
     >>> armar_oracion(["YO", "QUERER", "ENTENDER"])
@@ -79,6 +117,25 @@ def armar_oracion(senas: list[str]) -> str | None:
     'Buenas tardes.'
     >>> armar_oracion(["ADIOS"])
     'Adiós.'
+
+    Sin YO, el verbo modal también se conjuga (el modelo puede perder la seña YO):
+
+    >>> armar_oracion(["NECESITAR", "AYUDAR"])
+    'Necesito ayuda.'
+    >>> armar_oracion(["YO", "NECESITAR", "HABLAR"])
+    'Yo necesito hablar.'
+    >>> armar_oracion(["PODER"])
+    'Puedo.'
+    >>> armar_oracion(["NO", "QUERER", "CORRER"])
+    'No quiero correr.'
+    >>> armar_oracion(["YO", "NO", "PODER", "CAMINAR"])
+    'Yo no puedo caminar.'
+    >>> armar_oracion(["SI"])
+    'Sí.'
+    >>> armar_oracion(["SI", "PODER"])
+    'Sí, puedo.'
+    >>> armar_oracion(["YO", "PODER", "AYUDAR", "GRACIAS"])
+    'Yo puedo ayudar, gracias.'
     """
     # Quitar señas ignoradas y repeticiones seguidas (HOLA HOLA → HOLA).
     limpias: list[str] = []
@@ -95,43 +152,34 @@ def armar_oracion(senas: list[str]) -> str | None:
     while i < len(limpias):
         sena = limpias[i]
         siguiente = limpias[i + 1] if i + 1 < len(limpias) else None
-        tercera = limpias[i + 2] if i + 2 < len(limpias) else None
+
+        # YO y NO delante de un verbo forman una sola frase: "yo no puedo caminar".
+        j = i
+        sujeto = negacion = False
+        while j < len(limpias) and limpias[j] in ("YO", "NO"):
+            if limpias[j] == "YO":
+                sujeto = True
+            else:
+                negacion = True
+            j += 1
+        verbo = limpias[j] if j < len(limpias) else None
+        if verbo in MODALES or (verbo == "ENTENDER" and j > i):
+            prefijo = ("yo " if sujeto else "") + ("no " if negacion else "")
+            if verbo == "ENTENDER":
+                texto, usadas = "entiendo", 1
+            else:
+                texto, usadas = _verbo_modal(limpias, j)
+            partes.append(prefijo + texto)
+            i = j + usadas
+            continue
 
         if sena in SALUDOS:
             partes.append(SALUDOS[sena])
         elif sena in DESPEDIDAS:
             partes.append(DESPEDIDAS[sena])
-        elif sena == "NO" and siguiente == "ENTENDER":
-            partes.append("no entiendo")
-            i += 1
         elif sena == "SI" and siguiente == "ENTENDER":
             partes.append("sí, entiendo")
             i += 1
-        elif sena == "YO" and siguiente == "PODER" and tercera == "AYUDAR":
-            partes.append("¿me puedes ayudar?")
-            i += 2
-        elif sena == "YO" and siguiente == "NECESITAR":
-            if tercera == "AYUDAR":
-                partes.append("yo necesito ayuda")
-                i += 2
-            else:
-                partes.append("yo necesito")
-                i += 1
-        elif sena == "YO" and siguiente == "PODER" and tercera in VERBOS:
-            partes.append(f"yo puedo {VERBOS[tercera]}")
-            i += 2
-        elif sena == "YO" and siguiente == "QUERER" and tercera in VERBOS:
-            partes.append(f"yo quiero {VERBOS[tercera]}")
-            i += 2
-        elif sena == "QUERER":
-            if siguiente in VERBOS:
-                partes.append(f"quiero {VERBOS[siguiente]}")
-                i += 1
-            elif siguiente in DESPUES_DE_QUERER:
-                partes.append(f"quiero {DESPUES_DE_QUERER[siguiente]}")
-                i += 1
-            else:
-                partes.append("quiero")
         elif sena in FRASES:
             partes.append(FRASES[sena])
         elif sena in VERBOS:

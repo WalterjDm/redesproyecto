@@ -214,7 +214,6 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int,
     periodo = 1 / fps
     seq = 0
     proximo = time.perf_counter()
-    dibujar_actual = 0
     try:
         while True:
             cuadro = leer_cuadro(cap)
@@ -232,8 +231,9 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int,
                 seq += 1
                 proximo = max(proximo + periodo, ahora - periodo / 4)
 
-            dibujar_actual += 1
-            if not sin_dibujar and dibujar_actual % 2 == 0:
+            # Se dibuja en todos los cuadros o en ninguno: dibujar uno sí y otro no hace
+            # que los puntos parpadeen, porque cada cuadro se muestra en la ventana.
+            if not sin_dibujar:
                 dibujar(cuadro, res_manos, res_postura)
             estado = "CONECTADO" if emisor.conectado else "SIN CONEXION"
             rtt = f"{emisor.rtt_ms:.0f} ms" if emisor.rtt_ms is not None else "-"
