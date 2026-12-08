@@ -50,6 +50,19 @@ DESPUES_DE_QUERER = {
     "AYUDAR": "ayudarte",
 }
 
+PALABRAS = {
+    "AGUA": "agua",
+    "BEBER": "beber",
+    "CASA": "casa",
+    "COMER": "comer",
+    "DONDE": "dónde",
+    "IR": "ir",
+    "QUE": "qué",
+    "SI": "sí",
+    "TENER": "tener",
+    "TU": "tú",
+}
+
 IGNORADAS = {"SIN_SENA"}  # nunca deberían llegar, pero si llegan no se leen
 
 
@@ -79,6 +92,22 @@ def armar_oracion(senas: list[str]) -> str | None:
     'Buenas tardes.'
     >>> armar_oracion(["ADIOS"])
     'Adiós.'
+    >>> armar_oracion(["YO", "PODER", "CAMINAR", "PREGUNTA"])
+    '¿Yo puedo caminar?'
+    >>> armar_oracion(["YO", "BIEN"])
+    'Estoy bien.'
+    >>> armar_oracion(["TU", "TENER", "AGUA", "PREGUNTA"])
+    '¿Tienes agua?'
+    >>> armar_oracion(["YO", "PODER", "AYUDAR", "PREGUNTA"])
+    '¿Me puedes ayudar?'
+    >>> armar_oracion(["DONDE"])
+    'Dónde.'
+    >>> armar_oracion(["DONDE", "PREGUNTA"])
+    '¿Dónde?'
+    >>> armar_oracion(["SI"])
+    'Sí.'
+    >>> armar_oracion(["PREGUNTA"]) is None
+    True
     """
     # Quitar señas ignoradas y repeticiones seguidas (HOLA HOLA → HOLA).
     limpias: list[str] = []
@@ -87,6 +116,11 @@ def armar_oracion(senas: list[str]) -> str | None:
             continue
         if not limpias or limpias[-1] != sena:
             limpias.append(sena)
+    if not limpias:
+        return None
+
+    es_pregunta = "PREGUNTA" in limpias
+    limpias = [sena for sena in limpias if sena != "PREGUNTA"]
     if not limpias:
         return None
 
@@ -107,6 +141,12 @@ def armar_oracion(senas: list[str]) -> str | None:
         elif sena == "SI" and siguiente == "ENTENDER":
             partes.append("sí, entiendo")
             i += 1
+        elif sena == "YO" and siguiente == "BIEN":
+            partes.append("estoy bien")
+            i += 1
+        elif sena == "TU" and siguiente == "TENER" and tercera == "AGUA":
+            partes.append("tienes agua")
+            i += 2
         elif sena == "YO" and siguiente == "PODER" and tercera == "AYUDAR":
             partes.append("¿me puedes ayudar?")
             i += 2
@@ -136,16 +176,24 @@ def armar_oracion(senas: list[str]) -> str | None:
             partes.append(FRASES[sena])
         elif sena in VERBOS:
             partes.append(VERBOS[sena])
+        elif sena in PALABRAS:
+            partes.append(PALABRAS[sena])
         else:
             partes.append(_texto_sena(sena))
         i += 1
 
-    oracion = ", ".join(partes)
+    if len(partes) > 1 and limpias[0] in SALUDOS:
+        oracion = f"{partes[0]}, {' '.join(partes[1:])}"
+    else:
+        oracion = " ".join(partes)
     if oracion.startswith(("¿", "¡")):
         oracion = oracion[0] + oracion[1].upper() + oracion[2:]
     else:
         oracion = oracion[0].upper() + oracion[1:]
-    if not oracion.endswith((".", "?", "!")):
+    if es_pregunta:
+        contenido = oracion.lstrip("¿¡").rstrip(".!?")
+        oracion = f"¿{contenido}?"
+    elif not oracion.endswith((".", "?", "!")):
         oracion += "."
     return oracion
 

@@ -177,6 +177,8 @@ def main() -> None:
                         help="Fracción mínima de cuadros con manos visibles")
     parser.add_argument("--incluir-zips", action="store_true",
                         help="Leer videos de ZIPs usando el nombre de su carpeta como etiqueta")
+    parser.add_argument("--normalizar-iluminacion", action="store_true",
+                        help="Mejorar contraste local antes de detectar manos y postura")
     parser.add_argument("--solo", nargs="+", metavar="SEÑA",
                         help="Importar únicamente estas etiquetas normalizadas")
     args = parser.parse_args()
@@ -206,7 +208,7 @@ def main() -> None:
         raise SystemExit(f"No se encontraron videos en {args.origen}")
 
     max_ventanas = args.max_ventanas or None
-    extractor = Extractor()
+    extractor = Extractor(normalizar_iluminacion=args.normalizar_iluminacion)
     totales: dict[str, int] = {}
     try:
         for numero, fuente in enumerate(videos, 1):

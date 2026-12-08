@@ -113,7 +113,7 @@ diversas por clase, incluyendo grabaciones propias.
 No importes en esta etapa videos de diálogos, oraciones completas o abecedario,
 porque el modelo actual reconoce señas aisladas.
 
-Vocabulario nuevo del lote:
+Vocabulario del lote anterior:
 
 ```text
 ADIOS, BIEN, BUENAS_TARDES, BUENO, ENTENDER, GRACIAS,
@@ -124,13 +124,38 @@ NECESITAR, NO, PODER, POR_FAVOR, SI, YO
 Las frases completas se reservan para una futura arquitectura de reconocimiento
 secuencial.
 
-Importación realizada: las nuevas clases tienen 17–30 secuencias útiles cada una;
-`PODER` tiene 19 y `SI` 17, por debajo de la meta de unas 30. Se reentrenó el
-modelo con las 22 clases; la validación aleatoria dio 95.1%, pero es orientativa
-porque ventanas del mismo video pueden quedar tanto en entrenamiento como en
-validación. En una comprobación rápida de las secuencias importadas, `SI` fue la
-clase más probable en 14 de 17 casos, pero su confianza media fue 61% y el umbral
-actual es 70%; conviene volver a grabarla antes de confiar en su reconocimiento.
+Cada clase nueva del lote anterior quedó con 17–30 secuencias útiles. Las frases
+completas se reservaron para una futura arquitectura de reconocimiento secuencial.
+
+### Vocabulario y ajustes del 7 de diciembre de 2026
+
+Se añadieron desde ZIPs de señas aisladas las etiquetas
+`AGUA`, `BEBER`, `CASA`, `COMER`, `DONDE`, `IR`, `PREGUNTA`, `QUE` y `TENER`.
+Los siete ZIPs de frases dentro de `frases nuevas/` no se importaron como clases.
+El modelo tiene 31 etiquetas. Al 7 de diciembre, el dataset contiene 1937
+secuencias útiles; el conteo actual por clase está en la sección 10. Se han
+agregado grabaciones nuevas a varias clases, incluidas `SI` y `NO`.
+
+`PREGUNTA` se trata como marcador de puntuación: se omite de las palabras y hace
+que la frase reconocida quede entre `¿` y `?`. Se confirmaron dos traducciones:
+`YO` + `BIEN` → "Estoy bien" (sin seña `ESTAR`) y `TU` + `TENER` + `AGUA` +
+`PREGUNTA` → "¿Tienes agua?". `TU` aún no está en el modelo; necesita muestras
+propias antes de reconocer esa frase desde la cámara. Las demás combinaciones
+quedan pendientes de confirmar con una persona competente en LESHO; no se debe
+asumir que siguen el orden del español.
+
+El último entrenamiento registrado usó 1887 archivos (1507 de entrenamiento y
+380 de validación) y obtuvo 85.5% de precisión final. Es una referencia: el
+entrenamiento divide ventanas, no grabaciones completas, así que ventanas de un
+mismo video pueden aparecer a ambos lados de la división. Después de ese
+entrenamiento se agregaron más grabaciones; hay que volver a entrenar para que el
+modelo incluya el dataset actual.
+
+La opción reversible `--normalizar-iluminacion` aplica CLAHE a la luminancia del
+cuadro que recibe MediaPipe. Está apagada por defecto y mejora el contraste local,
+pero no puede recuperar detalles quemados por sol directo ni garantiza detección
+estable. Se puede probar en `captura.py`, `grabar_dataset.py` e
+`importar_videos.py`; comparar con y sin la opción en las condiciones reales.
 
 Para una nueva seña, por ejemplo `GRACIAS`:
 
@@ -388,32 +413,36 @@ Si los cuadros bajan constantemente, revisa:
 
 ## 10. Estado actual del dataset y del modelo
 
-Después de las últimas grabaciones, el dataset contiene aproximadamente:
+Estado actual después de las grabaciones recientes: 31 clases y 1937 secuencias
+útiles.
 
 ```text
-AYUDAR             29 secuencias útiles
-BUENOS_DIAS        45
-CAMINAR            12
-CORRER             63
-ENFERMO_ENFERMA    12
-HABLAR             29
-HOLA               51
-QUERER             60
-SALUDO             30
-SIN_SENA           30
-Total              361 secuencias útiles
+ADIOS 60, AGUA 77, AYUDAR 83, BEBER 84, BIEN 60,
+BUENAS_TARDES 60, BUENO 53, BUENOS_DIAS 60, CAMINAR 60,
+CASA 48, COMER 54, CORRER 63, DONDE 79, ENFERMO_ENFERMA 30,
+ENTENDER 60, GRACIAS 56, HABLAR 89, HOLA 60, IR 45,
+NECESITAR 60, NO 85, PODER 60, POR_FAVOR 60, PREGUNTA 74,
+QUE 74, QUERER 90, SALUDO 30, SI 102, SIN_SENA 30,
+TENER 48, YO 43
 ```
+
+`revisar_dataset.py` reportó todas estas secuencias como útiles en la última
+revisión. Las grabaciones añadidas después del último entrenamiento aún no están
+reflejadas en los pesos guardados en `modelos/`.
 
 `HOLA` y `SALUDO` son clases independientes. Para que el modelo las diferencie,
 cada una debe representar un movimiento distinto y grabarse de forma consistente.
 Si ambas señas se hacen exactamente igual, la red no puede distinguirlas solo por
 la etiqueta.
 
-El modelo actual contiene estas diez etiquetas:
+El modelo actual contiene estas 31 etiquetas:
 
 ```text
-AYUDAR, BUENOS_DIAS, CAMINAR, CORRER, ENFERMO_ENFERMA,
-HABLAR, HOLA, QUERER, SALUDO, SIN_SENA
+ADIOS, AGUA, AYUDAR, BEBER, BIEN, BUENAS_TARDES, BUENO,
+BUENOS_DIAS, CAMINAR, CASA, COMER, CORRER, DONDE,
+ENFERMO_ENFERMA, ENTENDER, GRACIAS, HABLAR, HOLA, IR,
+NECESITAR, NO, PODER, POR_FAVOR, PREGUNTA, QUE, QUERER,
+SALUDO, SI, SIN_SENA, TENER, YO
 ```
 
 ### Corrección de HOLA y BUENOS_DIAS

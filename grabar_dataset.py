@@ -64,6 +64,8 @@ def main():
     parser.add_argument("--camara", type=int, default=0)
     parser.add_argument("--ancho", type=int, default=640)
     parser.add_argument("--alto", type=int, default=480)
+    parser.add_argument("--normalizar-iluminacion", action="store_true",
+                        help="Mejorar contraste local antes de detectar manos y postura")
     args = parser.parse_args()
 
     if args.duracion <= 0:
@@ -77,7 +79,7 @@ def main():
     inicio = siguiente_indice(carpeta)
 
     cap = abrir_camara(args.camara, ancho=args.ancho, alto=args.alto)
-    extractor = Extractor()
+    extractor = Extractor(normalizar_iluminacion=args.normalizar_iluminacion)
     ventana = f"Grabando {sena}"
 
     try:
