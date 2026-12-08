@@ -245,6 +245,35 @@ python importar_videos.py --origen /home/walter/LESHO --salida dataset \
 Los ZIPs grandes de colecciones completas no se leen salvo que su carpeta coincida
 con una etiqueta incluida en `--solo`.
 
+Para las nuevas señas aisladas compartidas en `/home/walter/LESHO/nuevo`:
+
+```bash
+python importar_videos.py --origen /home/walter/LESHO/nuevo --salida dataset \
+  --incluir-zips --solo AGUA BEBER CASA COMER DONDE IR PREGUNTA QUE TENER
+python revisar_dataset.py
+python entrenar.py --epochs 40 --salida modelos
+```
+
+`PREGUNTA` se interpreta como una marca que convierte la traducción en una pregunta;
+no se muestra como palabra. Las palabras de una frase se separan con espacios,
+pero las traducciones completas requieren acordar el orden de señas de LESHO con
+una persona competente; no se infiere automáticamente desde el orden del español.
+Ya se confirmaron dos reglas: `YO + BIEN` → "Estoy bien" (sin agregar una seña
+ESTAR) y `TU + TENER + AGUA + PREGUNTA` → "¿Tienes agua?". `TU` aún no forma parte
+del modelo; habrá que grabar esa seña e incorporarla al dataset antes de poder
+reconocer esta última frase desde la cámara.
+
+La detección de manos y postura puede probarse con mejora de contraste local, apagada
+por defecto y aplicada solo al cuadro usado por MediaPipe:
+
+```bash
+python captura.py --servidor 127.0.0.1 --normalizar-iluminacion
+```
+
+Para volver al procesamiento normal, ejecuta `captura.py` sin esa opción. Al grabar
+o importar datos también se puede activar `--normalizar-iluminacion`; conviene usar
+la misma configuración durante las pruebas y grabaciones que se comparen.
+
 ```bash
 python grabar_dataset.py --sena HOLA
 python grabar_dataset.py --sena GRACIAS --secuencias 30 --pausa 2
@@ -297,7 +326,12 @@ Reglas de las oraciones (`oraciones.py`): saludos como `HOLA`, `BUENOS_DIAS` y
 `YO` + `PODER` + `AYUDAR` → "Yo puedo ayudar"; `AYUDAR` sola → "necesito ayuda";
 `QUERER`, `NECESITAR` y `PODER` se conjugan aunque el modelo pierda `YO`
 (`NECESITAR` + `AYUDAR` → "Necesito ayuda"), y `NO` delante del verbo lo niega
-(`YO` + `NO` + `PODER` + `CAMINAR` → "Yo no puedo caminar");
-`ENFERMO_ENFERMA` → "me siento mal" (la seña no indica el género). Las repeticiones
-seguidas se cuentan una vez. La frase "Estoy bien" queda pendiente hasta incorporar
-`ESTAR` como seña reconocida.
+(`YO` + `NO` + `PODER` + `CAMINAR` → "Yo no puedo caminar"); `YO` + `BIEN` → "Estoy bien";
+los verbos llevan el sujeto conjugado (`YO` + `IR` + `CASA` → "Yo voy a casa",
+`YO` + `TENER` + `AGUA` → "Yo tengo agua"); `DONDE` + `CASA` → "dónde está la casa";
+`PREGUNTA` vuelve pregunta la oración sin tocar el saludo del principio
+(`HOLA` + `DONDE` + `CASA` + `PREGUNTA` → "Hola, ¿dónde está la casa?"); `TU` usa la
+segunda persona (`TU` + `TENER` + `AGUA` + `PREGUNTA` → "¿Tienes agua?",
+`TU` + `PODER` + `AYUDAR` + `PREGUNTA` → "¿Me puedes ayudar?"), aunque `TU` todavía no
+es una seña del modelo; `ENFERMO_ENFERMA` → "me siento mal" (la seña no indica el
+género). Las repeticiones seguidas se cuentan una vez.

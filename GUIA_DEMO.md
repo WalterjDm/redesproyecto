@@ -5,10 +5,11 @@ Está escrita para Windows 10/11; al final hay notas para Linux.
 
 > **Estado de la demo (3 dic 2026):** muestra la captura de puntos clave con la cámara,
 > su envío por la red local cliente–servidor, el análisis del tráfico con Wireshark y el
-> **reconocimiento de 21 señas** con el modelo LSTM (ADIOS, AYUDAR, BIEN, BUENAS_TARDES,
-> BUENO, BUENOS_DIAS, CAMINAR, CORRER, ENFERMO_ENFERMA, ENTENDER, GRACIAS, HABLAR, HOLA,
-> NECESITAR, NO, PODER, POR_FAVOR, QUERER, SALUDO, SI y YO), más la clase `SIN_SENA` para
-> los movimientos que no son una seña. El servidor arma **oraciones** con esas señas
+> **reconocimiento de 30 señas** con el modelo LSTM (ADIOS, AGUA, AYUDAR, BEBER, BIEN,
+> BUENAS_TARDES, BUENO, BUENOS_DIAS, CAMINAR, CASA, COMER, CORRER, DONDE, ENFERMO_ENFERMA,
+> ENTENDER, GRACIAS, HABLAR, HOLA, IR, NECESITAR, NO, PODER, POR_FAVOR, PREGUNTA, QUE,
+> QUERER, SALUDO, SI, TENER y YO), más la clase `SIN_SENA` para los movimientos que no son
+> una seña. PREGUNTA no se lee: convierte la oración en pregunta. El servidor arma **oraciones** con esas señas
 > y las envía a los clientes: se ven como **subtítulo en la ventana de la cámara** y en la
 > **página del oyente** en el celular (`/oyente`), que lee la oración en voz alta. La voz
 > del oyente convertida en subtítulos (Whisper) queda para el proyecto final. Cómo grabar el dataset de
@@ -130,7 +131,7 @@ siguientes, unos 3 s. Hay que esperar a que diga `Servidor escuchando`:
 
 ```
 Cargando el modelo de señas (la primera vez puede tardar ~30 s)...
-Modelo cargado en 8.0 s — 22 señas: ADIOS, AYUDAR, BIEN, BUENAS_TARDES, ...
+Modelo cargado en 8.3 s — 31 señas: ADIOS, AGUA, AYUDAR, BEBER, ...
 Servidor escuchando en 0.0.0.0:8000 (TCP)
 ```
 
@@ -283,7 +284,7 @@ ping <IP de la Laptop B>
      escucha en voz alta;
    - la consola del servidor muestra `Seña detectada: ...` y `Oración: ...`.
 
-   El modelo solo conoce sus 21 señas: un gesto fuera del vocabulario puede salir como
+   El modelo solo conoce sus 30 señas: un gesto fuera del vocabulario puede salir como
    alguna de ellas.
 
 **Mostrar en la Laptop B:**
