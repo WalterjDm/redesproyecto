@@ -132,7 +132,7 @@ completas se reservaron para una futura arquitectura de reconocimiento secuencia
 Se añadieron desde ZIPs de señas aisladas las etiquetas
 `AGUA`, `BEBER`, `CASA`, `COMER`, `DONDE`, `IR`, `PREGUNTA`, `QUE` y `TENER`.
 Los siete ZIPs de frases dentro de `frases nuevas/` no se importaron como clases.
-El modelo tiene 31 etiquetas. Al 7 de diciembre, el dataset contiene 1937
+El modelo tiene 31 etiquetas. Al 8 de diciembre, el dataset contiene 2347
 secuencias útiles; el conteo actual por clase está en la sección 10. Se han
 agregado grabaciones nuevas a varias clases, incluidas `SI` y `NO`.
 
@@ -144,12 +144,15 @@ propias antes de reconocer esa frase desde la cámara. Las demás combinaciones
 quedan pendientes de confirmar con una persona competente en LESHO; no se debe
 asumir que siguen el orden del español.
 
-El último entrenamiento registrado usó 1887 archivos (1507 de entrenamiento y
-380 de validación) y obtuvo 85.5% de precisión final. Es una referencia: el
-entrenamiento divide ventanas, no grabaciones completas, así que ventanas de un
-mismo video pueden aparecer a ambos lados de la división. Después de ese
-entrenamiento se agregaron más grabaciones; hay que volver a entrenar para que el
-modelo incluya el dataset actual.
+El modelo se reentrenó con las 2347 secuencias y obtuvo 89.2% de precisión de
+validación (pérdida 0.3831). Es una referencia: el entrenamiento divide ventanas,
+no grabaciones completas, así que ventanas de un mismo video pueden aparecer a
+ambos lados de la división.
+
+Como mejora futura, conviene guardar un identificador de sesión al grabar y
+separar entrenamiento/validación por sesiones completas. Así se medirá mejor la
+generalización a grabaciones nuevas, sin mezclar tomas de una misma sesión entre
+ambos conjuntos. Esta separación todavía no está implementada.
 
 La opción reversible `--normalizar-iluminacion` aplica CLAHE a la luminancia del
 cuadro que recibe MediaPipe. Está apagada por defecto y mejora el contraste local,
@@ -414,22 +417,22 @@ Si los cuadros bajan constantemente, revisa:
 
 ## 10. Estado actual del dataset y del modelo
 
-Estado actual después de las grabaciones recientes: 31 clases y 1937 secuencias
+Estado actual después de las grabaciones recientes: 31 clases y 2347 secuencias
 útiles.
 
 ```text
-ADIOS 60, AGUA 77, AYUDAR 83, BEBER 84, BIEN 60,
-BUENAS_TARDES 60, BUENO 53, BUENOS_DIAS 60, CAMINAR 60,
-CASA 48, COMER 54, CORRER 63, DONDE 79, ENFERMO_ENFERMA 30,
+ADIOS 60, AGUA 77, AYUDAR 83, BEBER 119, BIEN 110,
+BUENAS_TARDES 100, BUENO 88, BUENOS_DIAS 95, CAMINAR 60,
+CASA 93, COMER 54, CORRER 98, DONDE 109, ENFERMO_ENFERMA 30,
 ENTENDER 60, GRACIAS 56, HABLAR 89, HOLA 60, IR 45,
-NECESITAR 60, NO 85, PODER 60, POR_FAVOR 60, PREGUNTA 74,
-QUE 74, QUERER 90, SALUDO 30, SI 102, SIN_SENA 30,
-TENER 48, YO 43
+NECESITAR 95, NO 85, PODER 60, POR_FAVOR 60, PREGUNTA 74,
+QUE 109, QUERER 90, SALUDO 30, SI 102, SIN_SENA 30,
+TENER 83, YO 43
 ```
 
 `revisar_dataset.py` reportó todas estas secuencias como útiles en la última
-revisión. Las grabaciones añadidas después del último entrenamiento aún no están
-reflejadas en los pesos guardados en `modelos/`.
+revisión. El modelo actual fue reentrenado con estos datos y obtuvo 89.2% de
+precisión en la validación aleatoria.
 
 `HOLA` y `SALUDO` son clases independientes. Para que el modelo las diferencie,
 cada una debe representar un movimiento distinto y grabarse de forma consistente.
