@@ -202,7 +202,8 @@ def dibujar_subtitulo(cuadro, etiqueta: str, texto: str) -> None:
 
 
 def bucle_camara(emisor: Emisor, fps: float, indice: int,
-                 sin_dibujar: bool = False) -> None:
+                 sin_dibujar: bool = False,
+                 normalizar_iluminacion: bool = False) -> None:
     # extractor va antes que cv2: define la variable que acelera la cámara en Windows.
     from extractor import Extractor, abrir_camara, dibujar, leer_cuadro
 
@@ -210,11 +211,13 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int,
 
     cap = abrir_camara(indice)
 
-    extractor = Extractor(ancho_procesamiento=480)
+    extractor = Extractor(
+        ancho_procesamiento=480,
+        normalizar_iluminacion=normalizar_iluminacion,
+    )
     periodo = 1 / fps
     seq = 0
     proximo = time.perf_counter()
-    dibujar_actual = 0
     try:
         while True:
             cuadro = leer_cuadro(cap)
@@ -232,8 +235,9 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int,
                 seq += 1
                 proximo = max(proximo + periodo, ahora - periodo / 4)
 
-            dibujar_actual += 1
-            if not sin_dibujar and dibujar_actual % 2 == 0:
+            # Se dibuja en todos los cuadros o en ninguno: dibujar uno sí y otro no hace
+            # que los puntos parpadeen, porque cada cuadro se muestra en la ventana.
+            if not sin_dibujar:
                 dibujar(cuadro, res_manos, res_postura)
             estado = "CONECTADO" if emisor.conectado else "SIN CONEXION"
             rtt = f"{emisor.rtt_ms:.0f} ms" if emisor.rtt_ms is not None else "-"
@@ -262,6 +266,8 @@ def main():
     parser.add_argument("--nombre", default="Estación A")
     parser.add_argument("--sin-dibujar", action="store_true",
                         help="No dibujar los landmarks sobre la imagen")
+    parser.add_argument("--normalizar-iluminacion", action="store_true",
+                        help="Mejorar contraste local antes de detectar manos y postura")
     parser.add_argument("--simular", action="store_true", help="No usar cámara: datos aleatorios")
     parser.add_argument("--duracion", type=float, help="Segundos de envío en modo simulado")
     args = parser.parse_args()
@@ -272,7 +278,10 @@ def main():
         if args.simular:
             bucle_simulado(emisor, args.fps, args.duracion)
         else:
-            bucle_camara(emisor, args.fps, args.camara, args.sin_dibujar)
+            bucle_camara(
+                emisor, args.fps, args.camara, args.sin_dibujar,
+                args.normalizar_iluminacion,
+            )
     finally:
         emisor.detener()
         emisor.join(timeout=3)

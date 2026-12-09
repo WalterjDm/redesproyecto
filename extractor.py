@@ -113,14 +113,37 @@ def leer_modelo(nombre: str) -> bytes:
     return asegurar_modelo(nombre).read_bytes()
 
 
+def _ajustar_contraste_local(cuadro_bgr, clahe):
+    if clahe is None:
+        return cuadro_bgr
+    ycrcb = cv2.cvtColor(cuadro_bgr, cv2.COLOR_BGR2YCrCb)
+    luminancia, croma_rojo, croma_azul = cv2.split(ycrcb)
+    luminancia = clahe.apply(luminancia)
+    return cv2.cvtColor(
+        cv2.merge((luminancia, croma_rojo, croma_azul)),
+        cv2.COLOR_YCrCb2BGR,
+    )
+
+
 class Extractor:
     """Envuelve los detectores de manos y de postura de MediaPipe."""
 
-    def __init__(self, confianza: float = 0.5, ancho_procesamiento: int = 640):
+    def __init__(
+        self,
+        confianza: float = 0.5,
+        ancho_procesamiento: int = 640,
+        normalizar_iluminacion: bool = False,
+    ):
         modo = vision.RunningMode.VIDEO
         if ancho_procesamiento < 160:
             raise ValueError("--ancho-proceso debe ser al menos 160")
         self.ancho_procesamiento = ancho_procesamiento
+        self.normalizar_iluminacion = normalizar_iluminacion
+        self._clahe = (
+            cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            if normalizar_iluminacion
+            else None
+        )
         self.manos = vision.HandLandmarker.create_from_options(
             vision.HandLandmarkerOptions(
                 base_options=python.BaseOptions(
@@ -171,6 +194,7 @@ class Extractor:
             )
         else:
             cuadro_proceso = cuadro_bgr
+        cuadro_proceso = _ajustar_contraste_local(cuadro_proceso, self._clahe)
         rgb = cv2.cvtColor(cuadro_proceso, cv2.COLOR_BGR2RGB)
         imagen = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         ms = self._marca_de_tiempo()
