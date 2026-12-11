@@ -9,6 +9,9 @@ pone lenta. Si se pierde la conexión, el hilo reintenta cada 2 segundos. Otro h
 recibe lo que manda el servidor: los ack (para el RTT), la seña reconocida y la
 oración, que se muestran como subtítulo abajo de la imagen y en la consola.
 
+También llega lo que dice en voz alta la persona oyente (mensaje "voz", transcrito
+por el servidor): se muestra en otra franja, en amarillo y con la etiqueta «Oyente».
+
 Uso:
     python captura.py --servidor 192.168.1.10
     python captura.py --servidor 127.0.0.1 --fps 15
@@ -48,6 +51,7 @@ class Emisor(threading.Thread):
         # Lo último que mandó el servidor, para mostrarlo como subtítulo.
         self.ultima_sena: tuple[str, float, float] | None = None   # (seña, confianza, t)
         self.ultima_oracion: tuple[str, float] | None = None       # (texto, t)
+        self.ultima_voz: tuple[str, float] | None = None           # (texto, t) del oyente
 
     def encolar(self, mensaje: dict) -> None:
         try:
@@ -117,6 +121,9 @@ class Emisor(threading.Thread):
                 elif tipo == "oracion":
                     self.ultima_oracion = (respuesta["texto"], ahora)
                     print(f"Oración: {respuesta['texto']}")
+                elif tipo == "voz":
+                    self.ultima_voz = (respuesta["texto"], ahora)
+                    print(f"Oyente: {respuesta['texto']}")
         except (WebSocketException, OSError, json.JSONDecodeError, KeyError):
             # Al cerrarse la conexión, el hilo emisor se entera por su lado y reconecta.
             pass
@@ -163,6 +170,9 @@ def bucle_simulado(emisor: Emisor, fps: float, duracion: float | None) -> None:
 
 SUBTITULO_ORACION_S = 6.0  # cuánto se ve la oración en pantalla
 SUBTITULO_SENA_S = 3.0     # cuánto se ve la última seña si no hay oración nueva
+SUBTITULO_VOZ_S = 8.0      # cuánto se ve lo que dijo el oyente (hay que leerlo entero)
+BLANCO = (255, 255, 255)
+AMARILLO = (0, 220, 255)   # BGR: la voz del oyente se distingue de la oración propia
 
 
 def texto_subtitulo(emisor: Emisor, ahora: float) -> tuple[str, str] | None:
@@ -176,9 +186,18 @@ def texto_subtitulo(emisor: Emisor, ahora: float) -> tuple[str, str] | None:
     return None
 
 
-def dibujar_subtitulo(cuadro, etiqueta: str, texto: str) -> None:
-    """Franja oscura semitransparente abajo, con el texto en blanco (como un subtítulo).
-    OpenCV 5 trae una fuente Unicode integrada: dibuja tildes, eñes y signos de apertura."""
+def texto_oyente(emisor: Emisor, ahora: float) -> str | None:
+    """Lo último que dijo el oyente, mientras siga vigente en pantalla."""
+    if emisor.ultima_voz and ahora - emisor.ultima_voz[1] < SUBTITULO_VOZ_S:
+        return emisor.ultima_voz[0]
+    return None
+
+
+def dibujar_subtitulo(cuadro, etiqueta: str, texto: str, color=BLANCO, abajo: int = 0) -> int:
+    """Franja oscura semitransparente con el texto (como un subtítulo). `abajo` es cuánto
+    espacio dejar libre al pie de la imagen, para apilar dos franjas; devuelve dónde
+    empieza la franja dibujada. OpenCV 5 trae una fuente Unicode integrada: dibuja
+    tildes, eñes y signos de apertura."""
     import cv2
 
     alto, ancho = cuadro.shape[:2]
@@ -192,13 +211,15 @@ def dibujar_subtitulo(cuadro, etiqueta: str, texto: str) -> None:
         else:
             lineas.append(palabra)
     alto_linea = 32
-    y0 = alto - 20 - alto_linea * len(lineas)
+    pie = alto - abajo
+    y0 = pie - 20 - alto_linea * len(lineas)
     franja = cuadro.copy()
-    cv2.rectangle(franja, (0, y0 - 12), (ancho, alto), (0, 0, 0), -1)
+    cv2.rectangle(franja, (0, y0 - 12), (ancho, pie), (0, 0, 0), -1)
     cv2.addWeighted(franja, 0.6, cuadro, 0.4, 0, dst=cuadro)
     for i, linea in enumerate(lineas):
         cv2.putText(cuadro, linea, (15, y0 + alto_linea * i + 22), cv2.FONT_HERSHEY_SIMPLEX,
-                    escala, (255, 255, 255), grosor, cv2.LINE_AA)
+                    escala, color, grosor, cv2.LINE_AA)
+    return y0 - 12
 
 
 def bucle_camara(emisor: Emisor, fps: float, indice: int,
@@ -245,9 +266,14 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int,
             cv2.putText(cuadro, f"{estado} | seq {seq} | RTT {rtt} | manos {manos}",
                         (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
                         (0, 200, 0) if emisor.conectado else (0, 0, 255), 2)
-            subtitulo = texto_subtitulo(emisor, time.perf_counter())
-            if subtitulo:
-                dibujar_subtitulo(cuadro, *subtitulo)
+            ahora = time.perf_counter()
+            alto = cuadro.shape[0]
+            subtitulo = texto_subtitulo(emisor, ahora)
+            inicio_franja = dibujar_subtitulo(cuadro, *subtitulo) if subtitulo else alto
+            oyente = texto_oyente(emisor, ahora)
+            if oyente:
+                # Encima de la oración propia, en amarillo, para no confundirlas.
+                dibujar_subtitulo(cuadro, "Oyente", oyente, AMARILLO, abajo=alto - inicio_franja)
             cv2.imshow("Captura - interprete de senas", cuadro)
             if cv2.waitKey(1) & 0xFF == 27:
                 break

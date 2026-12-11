@@ -8,6 +8,11 @@ Cada seña reconocida se envía a todos los clientes conectados:
 y cuando el usuario baja las manos (~1 s) se arma la oración con oraciones.py:
     {"tipo": "oracion", "texto": "Hola, quiero ayuda.", "senas": ["HOLA", "QUERER", "AYUDAR"]}
 
+En la otra dirección, el celular del oyente graba su voz y la manda por POST a /voz.
+El servidor la transcribe con faster-whisper (en CPU, español) y la envía solo a los
+clientes con rol "sordo", que la muestran como subtítulo en la ventana de la cámara:
+    {"tipo": "voz", "texto": "¿En qué le puedo ayudar?"}
+
 Por cada cliente lleva:
   - cuadros recibidos y cuadros por segundo,
   - bytes recibidos y tasa en kbps (solo la carga útil JSON, sin cabeceras),
@@ -21,19 +26,31 @@ Uso:
     python servidor.py                 # escucha en 0.0.0.0:8000
     python servidor.py --puerto 9000
     python servidor.py --sin-modelo    # solo la parte de red, sin TensorFlow
+    python servidor.py --https         # además, HTTPS en el puerto 8443 (micrófono del celular)
+    python servidor.py --sin-voz       # sin transcripción de voz
 
 El modelo se carga al arrancar, antes de aceptar conexiones (en frío tarda ~30 s).
 Si falta TensorFlow o la carpeta modelos/, el servidor avisa y sigue funcionando
 sin reconocimiento: la comunicación y las métricas de red no dependen del modelo.
+Lo mismo con la voz: si falta faster-whisper o su modelo, todo lo demás sigue igual.
+
+HTTPS: el navegador del celular solo deja usar el micrófono en un contexto seguro
+(HTTPS o localhost). Con --https el servidor crea un certificado autofirmado en
+certificado/ (con las IP de este equipo en el SAN) y escucha HTTPS en un puerto aparte,
+además del HTTP de siempre: captura.py sigue entrando por ws:// al puerto 8000.
 
 Página de estado:  http://<IP-del-servidor>:8000/
 Página del oyente: http://<IP-del-servidor>:8000/oyente  (para el celular: muestra
 las señas y la oración, y la lee en voz alta con la voz del navegador)
+           https://<IP-del-servidor>:8443/oyente  (con --https: además deja hablar)
 """
 
 import argparse
 import asyncio
+import datetime
 import html
+import io
+import ipaddress
 import json
 import socket
 import time
@@ -41,7 +58,7 @@ from pathlib import Path
 
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from oraciones import Acumulador
@@ -54,9 +71,14 @@ app = FastAPI(title="Intérprete de señas — servidor")
 clientes: dict[str, dict] = {}
 reconocedor: Reconocedor | None = None
 estado_modelo = "desactivado"  # texto para la consola y la página de estado
+modelo_voz = None              # WhisperModel de faster-whisper, o None
+estado_voz = "desactivado"
+voz_lock = asyncio.Lock()      # una transcripción a la vez: el modelo ya usa todos los núcleos
 
 CARPETA_MODELOS = Path(__file__).resolve().parent / "modelos"
 PAGINA_OYENTE = Path(__file__).resolve().parent / "oyente.html"
+CARPETA_CERTIFICADO = Path(__file__).resolve().parent / "certificado"
+MAX_AUDIO = 10 * 1024 * 1024   # 10 MiB: unos cuantos minutos de audio comprimido
 
 
 def cargar_reconocedor(desactivado: bool) -> None:
@@ -85,6 +107,109 @@ def cargar_reconocedor(desactivado: bool) -> None:
     estado_modelo = f"activo ({len(reconocedor.etiquetas)} señas: {', '.join(reconocedor.etiquetas)})"
     print(f"Modelo cargado en {time.perf_counter() - inicio:.1f} s — "
           f"{len(reconocedor.etiquetas)} señas: {', '.join(reconocedor.etiquetas)}")
+
+
+def cargar_voz(nombre_modelo: str | None) -> None:
+    """Carga el modelo de Whisper una sola vez, al arrancar. Igual que con TensorFlow:
+    si falta la librería o el modelo, el servidor sigue sin transcripción de voz.
+
+    La primera vez faster-whisper descarga el modelo de internet (base: ~145 MB) y lo
+    guarda en la caché de Hugging Face; después funciona sin internet."""
+    global modelo_voz, estado_voz
+    if nombre_modelo is None:
+        estado_voz = "desactivada (--sin-voz)"
+        print("Voz a texto: desactivada (--sin-voz).")
+        return
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        estado_voz = "no disponible: falta faster-whisper (pip install faster-whisper)"
+        print(f"AVISO: voz a texto {estado_voz}. El resto del servidor funciona igual.")
+        return
+    print(f"Cargando Whisper '{nombre_modelo}' para la voz a texto...", flush=True)
+    inicio = time.perf_counter()
+    try:
+        # int8 en CPU: el modelo cuantizado es más rápido y ocupa menos memoria.
+        modelo_voz = WhisperModel(nombre_modelo, device="cpu", compute_type="int8")
+    except Exception as error:  # sin internet la primera vez, nombre inválido, etc.
+        modelo_voz = None
+        estado_voz = f"no disponible: {error}"
+        print(f"AVISO: voz a texto no disponible.\n  {error}\n"
+              "  El servidor sigue funcionando sin transcripción de voz.")
+        return
+    estado_voz = f"activa (Whisper {nombre_modelo}, CPU, español)"
+    print(f"Whisper '{nombre_modelo}' cargado en {time.perf_counter() - inicio:.1f} s")
+
+
+def transcribir(audio: bytes) -> tuple[str, float]:
+    """Pasa el audio a texto. faster-whisper lo decodifica con PyAV, así que acepta lo que
+    grabe el navegador (webm/opus en Android, mp4/aac en iPhone). Devuelve el texto y la
+    duración del audio en segundos."""
+    segmentos, info = modelo_voz.transcribe(
+        io.BytesIO(audio), language="es", beam_size=5,
+        vad_filter=True,  # descarta el silencio del principio y el final de la grabación
+    )
+    texto = " ".join(s.text.strip() for s in segmentos).strip()
+    return texto, info.duration
+
+
+def preparar_certificado(ips: list[str]) -> tuple[Path, Path] | None:
+    """Certificado autofirmado para HTTPS. Se genera si no existe o si le falta alguna IP
+    actual de este equipo (el punto de acceso del celular puede dar otra IP otro día).
+    Devuelve (certificado, clave), o None si falta la librería cryptography."""
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+    except ImportError:
+        print("AVISO: no se puede activar HTTPS: falta la librería cryptography "
+              "(pip install cryptography). Sigue solo HTTP.")
+        return None
+
+    archivo_cert = CARPETA_CERTIFICADO / "servidor.crt"
+    archivo_clave = CARPETA_CERTIFICADO / "servidor.key"
+    necesarias = {"127.0.0.1", *ips}
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    if archivo_cert.exists() and archivo_clave.exists():
+        actual = x509.load_pem_x509_certificate(archivo_cert.read_bytes())
+        san = actual.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        en_certificado = {str(ip) for ip in san.get_values_for_type(x509.IPAddress)}
+        faltan = necesarias - en_certificado
+        if not faltan and actual.not_valid_after_utc > ahora:
+            return archivo_cert, archivo_clave
+        motivo = (f"Al certificado le faltan las IP {', '.join(sorted(faltan))}" if faltan
+                  else "El certificado venció")
+        print(f"{motivo}: se genera uno nuevo "
+              "(el celular tendrá que aceptar la advertencia otra vez).")
+
+    clave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nombre = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Interprete LESHO (red local)")])
+    certificado = (
+        x509.CertificateBuilder()
+        .subject_name(nombre)
+        .issuer_name(nombre)  # autofirmado: el emisor es el mismo equipo
+        .public_key(clave.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(ahora - datetime.timedelta(days=1))
+        .not_valid_after(ahora + datetime.timedelta(days=365))
+        # El navegador compara la dirección que escribió el usuario contra el SAN.
+        .add_extension(x509.SubjectAlternativeName(
+            [x509.DNSName("localhost")]
+            + [x509.IPAddress(ipaddress.ip_address(ip)) for ip in sorted(necesarias)]
+        ), critical=False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .sign(clave, hashes.SHA256())
+    )
+    CARPETA_CERTIFICADO.mkdir(exist_ok=True)
+    archivo_clave.write_bytes(clave.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption()))
+    archivo_cert.write_bytes(certificado.public_bytes(serialization.Encoding.PEM))
+    print(f"Certificado autofirmado creado en {CARPETA_CERTIFICADO} "
+          f"(IP en el SAN: {', '.join(sorted(necesarias))})")
+    return archivo_cert, archivo_clave
 
 
 def ip_salida() -> str | None:
@@ -186,14 +311,20 @@ async def enviar(est: dict, mensaje: dict) -> None:
         await est["ws"].send_text(json.dumps(mensaje, ensure_ascii=False))
 
 
-async def difundir(mensaje: dict) -> None:
-    """Envía el mensaje a todos los clientes conectados (captura y, después, oyente).
-    Si un cliente se desconectó a medias, se lo salta: su propia conexión lo limpia."""
+async def difundir(mensaje: dict, rol: str | None = None) -> int:
+    """Envía el mensaje a todos los clientes conectados (captura y oyente), o solo a los
+    de un rol. Si un cliente se desconectó a medias, se lo salta: su propia conexión lo
+    limpia. Devuelve a cuántos clientes se le entregó."""
+    entregados = 0
     for est in list(clientes.values()):
+        if rol is not None and est["rol"] != rol:
+            continue
         try:
             await enviar(est, mensaje)
+            entregados += 1
         except Exception as error:  # cliente que se fue mientras se le enviaba
             print(f"No se pudo enviar a {est['nombre']}: {error}")
+    return entregados
 
 
 @app.websocket("/ws")
@@ -220,7 +351,8 @@ async def conexion(ws: WebSocket):
         est["acumulador"] = Acumulador()
         clientes[clave] = est
         print(f"Registrado: {est['nombre']} (rol {est['rol']}) desde {origen}")
-        await enviar(est, {"tipo": "bienvenida", "servidor": socket.gethostname()})
+        await enviar(est, {"tipo": "bienvenida", "servidor": socket.gethostname(),
+                           "voz": modelo_voz is not None})
 
         while True:
             texto = await ws.receive_text()
@@ -267,6 +399,38 @@ async def conexion(ws: WebSocket):
             )
 
 
+@app.post("/voz")
+async def voz(request: Request):
+    """Recibe la grabación del celular del oyente (el cuerpo es el audio tal cual lo
+    grabó MediaRecorder), la transcribe y manda el texto a la cámara de la persona sorda.
+
+    Va por POST y no por el WebSocket: la respuesta del mismo pedido le devuelve el texto
+    al celular, y el bucle del WebSocket, que recibe 30 cuadros/s, no se toca."""
+    if modelo_voz is None:
+        return JSONResponse({"error": f"Voz a texto {estado_voz}"}, status_code=503)
+    audio = await request.body()
+    if not audio:
+        return JSONResponse({"error": "No llegó audio"}, status_code=400)
+    if len(audio) > MAX_AUDIO:
+        return JSONResponse({"error": "La grabación es demasiado larga"}, status_code=413)
+    origen = f"{request.client.host}:{request.client.port}"
+    inicio = time.perf_counter()
+    try:
+        async with voz_lock:
+            # Whisper bloquea mientras transcribe: fuera del event loop, para que el
+            # WebSocket siga recibiendo los cuadros de la cámara.
+            texto, duracion = await asyncio.to_thread(transcribir, audio)
+    except Exception as error:  # formato que PyAV no puede abrir, audio cortado, etc.
+        print(f"Voz desde {origen}: no se pudo transcribir ({error})")
+        return JSONResponse({"error": "No se pudo leer el audio"}, status_code=400)
+    latencia = time.perf_counter() - inicio
+    camaras = await difundir({"tipo": "voz", "texto": texto}, rol="sordo") if texto else 0
+    print(f"Voz desde {origen}: «{texto}» | audio {duracion:.1f} s, "
+          f"{len(audio) / 1024:.0f} KiB ({request.headers.get('content-type', '?')}) | "
+          f"transcripción {latencia:.2f} s | enviada a {camaras} cámara(s)")
+    return {"texto": texto, "segundos": round(latencia, 2), "camaras": camaras}
+
+
 @app.get("/estado")
 async def estado():
     publicos = ("rol", "nombre", "origen", "conectado_desde", "cuadros", "bytes",
@@ -287,6 +451,7 @@ PAGINA = """<!doctype html>
 </style></head><body>
 <h1>Servidor del intérprete de señas</h1>
 <p><strong>Reconocimiento:</strong> __ESTADO_MODELO__</p>
+<p><strong>Voz a texto:</strong> __ESTADO_VOZ__</p>
 <p><a href="/oyente">Página del oyente</a> — abrirla en el celular para ver y escuchar las oraciones.</p>
 <p>Clientes conectados (se actualiza cada segundo):</p>
 <table><thead><tr><th>Cliente</th><th>Origen</th><th>Cuadros</th><th>Cuadros/s</th>
@@ -308,7 +473,8 @@ refrescar(); setInterval(refrescar, 1000);
 
 @app.get("/", response_class=HTMLResponse)
 async def inicio():
-    return PAGINA.replace("__ESTADO_MODELO__", html.escape(estado_modelo))
+    return (PAGINA.replace("__ESTADO_MODELO__", html.escape(estado_modelo))
+            .replace("__ESTADO_VOZ__", html.escape(estado_voz)))
 
 
 @app.get("/oyente", response_class=HTMLResponse)
@@ -328,12 +494,21 @@ def main():
     parser.add_argument("--puerto", type=int, default=8000)
     parser.add_argument("--sin-modelo", action="store_true",
                         help="No cargar TensorFlow: solo comunicación y métricas de red")
+    parser.add_argument("--https", action="store_true",
+                        help="Servir además por HTTPS (certificado autofirmado), para el micrófono del celular")
+    parser.add_argument("--puerto-https", type=int, default=8443)
+    parser.add_argument("--modelo-voz", default="base",
+                        help="Modelo de Whisper para la voz a texto: base (rápido) o small (más preciso)")
+    parser.add_argument("--sin-voz", action="store_true", help="No cargar Whisper")
     args = parser.parse_args()
 
     cargar_reconocedor(args.sin_modelo)
-    print(f"Servidor escuchando en {args.host}:{args.puerto} (TCP)")
+    cargar_voz(None if args.sin_voz else args.modelo_voz)
     salida = ip_salida()
     ips = ips_locales()
+    certificado = preparar_certificado(ips) if args.https else None
+    print(f"Servidor escuchando en {args.host}:{args.puerto} (TCP, HTTP)"
+          + (f" y {args.host}:{args.puerto_https} (TCP, HTTPS)" if certificado else ""))
     if ips:
         print("IPv4 de este equipo (usar la de la red donde está la otra PC):")
         for ip in ips:
@@ -342,9 +517,29 @@ def main():
         print(f"Cliente:  python captura.py --servidor {sugerida} --puerto {args.puerto}")
         print(f"Estado:   http://{sugerida}:{args.puerto}/")
         print(f"Oyente:   http://{sugerida}:{args.puerto}/oyente   (abrir en el celular)")
+        if certificado:
+            print(f"Oyente con micrófono: https://{sugerida}:{args.puerto_https}/oyente   "
+                  "(aceptar la advertencia del certificado una vez)")
     else:
         print("No se encontró ninguna IPv4: revisa que el equipo esté conectado a una red.")
-    uvicorn.run(app, host=args.host, port=args.puerto, log_level="warning")
+
+    configuraciones = [uvicorn.Config(app, host=args.host, port=args.puerto, log_level="warning")]
+    if certificado:
+        # Mismo app y mismos clientes en los dos puertos: lo que llega por HTTPS (la voz
+        # del celular) se reparte también a la cámara conectada por HTTP.
+        configuraciones.append(uvicorn.Config(
+            app, host=args.host, port=args.puerto_https, log_level="warning",
+            ssl_certfile=str(certificado[0]), ssl_keyfile=str(certificado[1])))
+    try:
+        asyncio.run(servir(configuraciones))
+    except KeyboardInterrupt:  # Ctrl+C: los servidores ya cerraron sus conexiones
+        pass
+
+
+async def servir(configuraciones: list[uvicorn.Config]) -> None:
+    """Corre uno o dos servidores uvicorn en el mismo event loop."""
+    servidores = [uvicorn.Server(c) for c in configuraciones]
+    await asyncio.gather(*(s.serve() for s in servidores))
 
 
 if __name__ == "__main__":

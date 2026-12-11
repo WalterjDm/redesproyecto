@@ -15,6 +15,11 @@
     el usuario la toca, por eso existe el botón "Activar voz".
   - Todo va en este archivo (sin CDN ni fuentes externas): la red de la demo puede
     no tener internet.
+  - Voz a texto: el botón "Tocar para hablar" graba el micrófono con MediaRecorder y
+    manda el audio por POST a /voz. El servidor lo transcribe con Whisper y lo muestra
+    como subtítulo en la cámara de la persona sorda; la respuesta trae el mismo texto.
+    El navegador solo da el micrófono en un contexto seguro: hay que abrir la página
+    por HTTPS (servidor.py --https, https://<IP>:8443/oyente).
 -->
 <style>
   :root {
@@ -91,6 +96,19 @@
   #historial time { color: var(--tenue); font-variant-numeric: tabular-nums; flex: none; }
   #historial .vacio { color: var(--tenue); justify-content: center; }
 
+  /* Voz del oyente hacia la persona sorda */
+  .hablar { display: flex; flex-direction: column; gap: 10px; }
+  #microfono { width: 100%; padding: 18px; font-size: 1.15rem; }
+  #microfono[data-grabando="true"] { background: var(--error); color: #2b0707; animation: latido 1s infinite; }
+  #microfono:disabled { background: var(--panel); color: var(--tenue); outline: 1px solid var(--borde); cursor: default; }
+  #estado-mic { margin: 0; color: var(--tenue); font-size: .95rem; }
+  #estado-mic[data-tipo="error"] { color: var(--error); }
+  #mi-voz {
+    margin: 0; background: var(--panel); border: 1px solid var(--borde); border-left: 4px solid var(--aviso);
+    border-radius: 12px; padding: 12px 14px; font-size: 1.15rem; overflow-wrap: anywhere;
+  }
+  #mi-voz.vacia { color: var(--tenue); font-size: 1rem; }
+
   @media (min-width: 800px) {
     body { max-width: 900px; margin: 0 auto; }
   }
@@ -113,6 +131,13 @@
     <p id="oracion" class="vacia" aria-live="polite">Esperando señas…</p>
     <div id="en-curso" aria-label="Señas de la oración en curso"></div>
   </main>
+
+  <section class="hablar">
+    <h2>Hablarle a la persona sorda</h2>
+    <button id="microfono" type="button">Tocar para hablar</button>
+    <p id="estado-mic" role="status">Toque el botón, hable y vuelva a tocarlo para enviar.</p>
+    <p id="mi-voz" class="vacia">Lo que diga aparece aquí y como subtítulo en la cámara.</p>
+  </section>
 
   <section>
     <h2>Oraciones anteriores</h2>
@@ -243,6 +268,99 @@ function mostrarOracion(texto) {
   elEnCurso.replaceChildren();
 }
 
+// ---------- Micrófono: voz del oyente → texto en la cámara ----------
+// Tocar para empezar y tocar para parar (y no "mantener presionado"): en el celular,
+// mantener el dedo sobre un botón abre el menú de selección o el de copiar.
+const MAX_GRABACION_MS = 30000;
+const TIPOS_AUDIO = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+const botonMic = $("microfono"), elEstadoMic = $("estado-mic"), elMiVoz = $("mi-voz");
+let grabadora = null, flujo = null, pedazos = [], corte = null, preparando = false;
+
+function estadoMic(texto, tipo = "") {
+  elEstadoMic.textContent = texto;
+  elEstadoMic.dataset.tipo = tipo;
+}
+
+function sinMicrofono(texto) {
+  botonMic.disabled = true;
+  estadoMic(texto, "error");
+}
+
+if (!window.isSecureContext) {
+  sinMicrofono(`El micrófono solo funciona por HTTPS. Abra https://${location.hostname}:8443/oyente`);
+} else if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !("MediaRecorder" in window)) {
+  sinMicrofono("Este navegador no permite grabar audio.");
+}
+
+async function empezarGrabacion() {
+  preparando = true;
+  try {
+    // La primera vez el navegador pregunta si la página puede usar el micrófono.
+    flujo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (error) {
+    estadoMic("No se pudo usar el micrófono: " + error.message, "error");
+    return;
+  } finally {
+    preparando = false;
+  }
+  const tipo = TIPOS_AUDIO.find((t) => MediaRecorder.isTypeSupported(t));
+  grabadora = new MediaRecorder(flujo, tipo ? { mimeType: tipo } : undefined);
+  pedazos = [];
+  grabadora.ondataavailable = (e) => { if (e.data.size) pedazos.push(e.data); };
+  grabadora.onstop = enviarAudio;
+  grabadora.start();
+  corte = setTimeout(pararGrabacion, MAX_GRABACION_MS);  // por si se olvida de parar
+  botonMic.dataset.grabando = "true";
+  botonMic.textContent = "Tocar para enviar";
+  estadoMic("Grabando… hable ahora.");
+}
+
+function pararGrabacion() {
+  clearTimeout(corte);
+  if (grabadora && grabadora.state !== "inactive") grabadora.stop();
+  // Soltar el micrófono apaga el indicador de grabación del celular.
+  if (flujo) flujo.getTracks().forEach((pista) => pista.stop());
+}
+
+async function enviarAudio() {
+  const audio = new Blob(pedazos, { type: grabadora.mimeType || "application/octet-stream" });
+  grabadora = null;
+  flujo = null;
+  botonMic.dataset.grabando = "false";
+  botonMic.textContent = "Transcribiendo…";
+  botonMic.disabled = true;
+  estadoMic("Enviando el audio al servidor…");
+  try {
+    const respuesta = await fetch("/voz", {
+      method: "POST",
+      headers: { "Content-Type": audio.type },
+      body: audio,
+    });
+    const datos = await respuesta.json();
+    if (!respuesta.ok) throw new Error(datos.error || "error " + respuesta.status);
+    if (datos.texto) {
+      elMiVoz.textContent = datos.texto;
+      elMiVoz.classList.remove("vacia");
+      estadoMic(datos.camaras
+        ? `Enviado a la cámara (${datos.segundos} s).`
+        : `Transcrito en ${datos.segundos} s, pero no hay ninguna cámara conectada.`,
+        datos.camaras ? "" : "error");
+    } else {
+      estadoMic("No se entendió nada. Intente de nuevo, más cerca del micrófono.", "error");
+    }
+  } catch (error) {
+    estadoMic("No se pudo transcribir: " + error.message, "error");
+  } finally {
+    botonMic.disabled = false;
+    botonMic.textContent = "Tocar para hablar";
+  }
+}
+
+botonMic.addEventListener("click", () => {
+  if (preparando) return;
+  if (grabadora) pararGrabacion(); else empezarGrabacion();
+});
+
 // ---------- WebSocket ----------
 function conectar() {
   const protocolo = location.protocol === "https:" ? "wss" : "ws";
@@ -258,6 +376,9 @@ function conectar() {
     try { m = JSON.parse(evento.data); } catch { return; }
     if (m.tipo === "bienvenida") {
       ponerEstado("conectado", "Conectado a " + m.servidor);
+      if (m.voz === false && !botonMic.disabled) {
+        sinMicrofono("La voz a texto no está activa en el servidor (falta faster-whisper).");
+      }
     } else if (m.tipo === "traduccion") {
       agregarSenaEnCurso(m.sena, m.confianza);
     } else if (m.tipo === "oracion") {
