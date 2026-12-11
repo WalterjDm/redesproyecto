@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from caracteristicas import FORMATO, transformar
+
 FORMA = (30, 258)
 
 
@@ -39,7 +41,15 @@ class Reconocedor:
         datos = np.load(normalizacion)
         self.media = datos["media"].astype(np.float32)
         self.desviacion = datos["desviacion"].astype(np.float32)
-        if len(self.etiquetas) < 2 or self.media.shape != (258,) or self.desviacion.shape != (258,):
+        # Los modelos nuevos guardan el formato de sus datos (valores relativos al cuerpo,
+        # ver caracteristicas.py). Un modelo viejo sin ese dato usa los 258 valores crudos.
+        formato = str(datos["formato"]) if "formato" in datos.files else "crudo"
+        if formato not in (FORMATO, "crudo"):
+            raise RuntimeError(f"Formato de modelo desconocido: {formato}")
+        self.transformar = transformar if formato == FORMATO else (lambda v: v)
+        dimension = self.modelo.input_shape[-1]
+        if (len(self.etiquetas) < 2 or self.media.shape != (dimension,)
+                or self.desviacion.shape != (dimension,)):
             raise RuntimeError("Los archivos del modelo tienen un formato incompatible.")
         self.confianza_minima = confianza_minima
         self.margen_minimo = margen_minimo
@@ -47,13 +57,18 @@ class Reconocedor:
 
     def _calentar(self) -> None:
         """Ejecuta una inferencia para evitar la demora de la primera predicción real."""
-        self.modelo.predict(np.zeros((1, *FORMA), dtype=np.float32), verbose=0)
+        self.probabilidades(np.zeros(FORMA, dtype=np.float32))
 
-    def predecir(self, ventana: np.ndarray) -> tuple[str | None, float]:
+    def probabilidades(self, ventana: np.ndarray) -> np.ndarray:
+        """Probabilidad de cada seña para una ventana de 30 cuadros crudos."""
         if ventana.shape != FORMA:
             raise ValueError(f"Ventana {ventana.shape}; se esperaba {FORMA}.")
-        entrada = ((ventana.astype(np.float32) - self.media) / self.desviacion)[None, ...]
-        probabilidades = self.modelo.predict(entrada, verbose=0)[0]
+        valores = self.transformar(ventana.astype(np.float32))
+        entrada = ((valores - self.media) / self.desviacion)[None, ...]
+        return self.modelo(entrada, training=False).numpy()[0]
+
+    def decidir(self, probabilidades: np.ndarray) -> tuple[str | None, float]:
+        """Devuelve la seña más probable, o None si no supera confianza y margen."""
         mejores = np.argsort(probabilidades)[-2:]
         indice = int(mejores[-1])
         confianza = float(probabilidades[indice])
@@ -63,9 +78,17 @@ class Reconocedor:
         etiqueta = self.etiquetas[indice] if aceptable else None
         return etiqueta, confianza
 
+    def predecir(self, ventana: np.ndarray) -> tuple[str | None, float]:
+        return self.decidir(self.probabilidades(ventana))
+
 
 class VentanaSena:
-    """Mantiene los landmarks recientes y limita mensajes repetidos."""
+    """Mantiene los landmarks recientes y limita mensajes repetidos.
+
+    Cada 6 cuadros clasifica la última ventana de 30 y decide con el PROMEDIO de las
+    3 últimas predicciones. Antes exigía 3 predicciones idénticas seguidas y borraba
+    todo ante una sola duda, así que muchas señas bien hechas no se anunciaban.
+    """
 
     def __init__(
         self,
@@ -76,7 +99,7 @@ class VentanaSena:
     ):
         self.reconocedor = reconocedor
         self.cuadros: deque[np.ndarray] = deque(maxlen=FORMA[0])
-        self.predicciones: deque[str] = deque(maxlen=3)
+        self.predicciones: deque[np.ndarray] = deque(maxlen=3)
         self.salto = salto
         self.recibidos = 0
         self.ultima_etiqueta: str | None = None
@@ -102,16 +125,15 @@ class VentanaSena:
                 self.cuadros.clear()
             return None
 
-        etiqueta, confianza = self.reconocedor.predecir(ventana)
+        self.predicciones.append(self.reconocedor.probabilidades(ventana))
+        if len(self.predicciones) < self.predicciones.maxlen:
+            return None
+        promedio = np.mean(self.predicciones, axis=0)
+        etiqueta, confianza = self.reconocedor.decidir(promedio)
         if etiqueta is None:
-            self.predicciones.clear()
             return None
         if etiqueta == "SIN_SENA":
-            self.predicciones.clear()
             self.ultima_etiqueta = None
-            return None
-        self.predicciones.append(etiqueta)
-        if len(self.predicciones) < 3 or self.predicciones.count(etiqueta) < 3:
             return None
         ahora = time.monotonic()
         if etiqueta != self.ultima_etiqueta or ahora - self.ultimo_anuncio >= self.repeticion_s:
