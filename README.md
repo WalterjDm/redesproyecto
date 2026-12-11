@@ -19,10 +19,10 @@ captura; solo viajan 258 números por cuadro.
 | Archivo | Qué hace |
 |---|---|
 | `extractor.py` | Detecta postura y manos con MediaPipe y arma el vector de 258 valores (postura 132, mano izquierda 63, mano derecha 63). |
-| `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Muestra como subtítulo la seña y la oración que manda el servidor. Tiene modo `--simular` (sin cámara). |
+| `captura.py` | Cliente de captura: cámara → puntos clave → servidor. Reconecta solo si se cae la red. Muestra como subtítulo la seña y la oración que manda el servidor y, en amarillo con la etiqueta «Oyente», lo que dijo en voz alta la persona oyente. Tiene modo `--simular` (sin cámara). |
 | `oraciones.py` | Reglas que convierten la secuencia de señas en una oración (`HOLA + QUERER + AYUDAR` → "Hola, quiero ayudarte.") y detectan el fin de la oración (manos abajo ~1 s). |
-| `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. |
-| `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
+| `servidor.py` | Servidor HTTP + WebSocket (FastAPI). Mide tráfico y reconoce ventanas de 30 cuadros con el modelo LSTM, que carga al arrancar. Sin TensorFlow o sin `modelos/` sigue funcionando sin reconocimiento; `--sin-modelo` lo omite a propósito. Transcribe la voz del oyente con Whisper (`faster-whisper`, CPU) y, con `--https`, sirve también por HTTPS con un certificado autofirmado. |
+| `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. Por HTTPS (`https://<IP>:8443/oyente`) tiene además el botón **Tocar para hablar**, que graba la voz y la manda al servidor. |
 | `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
 | `entrenar.py` | Entrena el clasificador LSTM: valida con sesiones que el modelo no vio, agrega copias en espejo (la seña con la otra mano) y copias variadas de cada seña (`--aumento`) e informa la precisión por seña. Guarda modelo, etiquetas y normalización. |
@@ -104,6 +104,58 @@ la página reintenta cada 2 s.
 
 El modo `--simular` solo prueba la comunicación: genera vectores aleatorios y,
 por tanto, no debe producir una seña reconocida.
+
+## Voz del oyente a texto (Whisper) y HTTPS
+
+La otra dirección de la comunicación: la persona oyente habla en su celular y lo que
+dice aparece como subtítulo en la ventana de la cámara de la persona sorda.
+
+1. En la página del oyente, **Tocar para hablar**, hablar y volver a tocar. El navegador
+   graba con `MediaRecorder` (webm/opus en Android, mp4/aac en iPhone; máximo 30 s).
+2. La página manda el audio en un **POST a `/voz`**. Se eligió un POST y no el
+   WebSocket porque la respuesta del mismo pedido le devuelve el texto al celular, y el
+   bucle del WebSocket, que recibe 30 cuadros/s de la cámara, no cambia.
+3. El servidor lo transcribe con **faster-whisper** (modelo `base`, CPU, int8, español),
+   cargado una sola vez al arrancar, y manda el texto **solo a los clientes con rol
+   `sordo`**: `{"tipo": "voz", "texto": "..."}`. En consola registra la latencia:
+   ```text
+   Voz desde 192.168.0.7:51234: «Buenos días. En que le puedo ayudar?» | audio 6.6 s, 51 KiB (audio/webm;codecs=opus) | transcripción 0.58 s | enviada a 1 cámara(s)
+   ```
+4. `captura.py` lo muestra encima de su propio subtítulo, en amarillo y con la etiqueta
+   **Oyente**, durante 8 segundos.
+
+**HTTPS.** El navegador del celular solo da el micrófono a una página en un *contexto
+seguro*: HTTPS, o `localhost` en la misma máquina. Por eso:
+
+```bash
+python servidor.py --https
+```
+
+Además del HTTP de siempre en el puerto 8000 (por donde siguen entrando `captura.py`
+con `ws://` y la página de estado), escucha **HTTPS en el puerto 8443**. La primera vez
+crea un certificado autofirmado en `certificado/` (no se sube al repositorio) con las IP
+del equipo en el SAN; si otro día la laptop tiene otra IP, lo vuelve a crear. En el
+celular hay que abrir `https://<IP>:8443/oyente` y **aceptar la advertencia del
+certificado una vez** (Chrome: *Configuración avanzada → Acceder a <IP> (sitio no
+seguro)*; Safari: *Mostrar detalles → visitar este sitio web*), y después permitir el
+micrófono. Por HTTP la página sigue funcionando para ver y escuchar las oraciones, pero
+el botón del micrófono queda desactivado con un aviso.
+
+**Primera vez, con internet:** faster-whisper descarga el modelo (`base`, ~145 MB) a la
+caché de Hugging Face del usuario. Después funciona sin internet. Para dejarlo descargado
+basta con arrancar `servidor.py` una vez con internet.
+
+Si falta `faster-whisper` o el modelo, el servidor avisa y sigue funcionando sin la
+voz, igual que sin TensorFlow; si falta `cryptography`, sigue solo por HTTP.
+
+| Opción de `servidor.py` | Por defecto | Para qué |
+|---|---|---|
+| `--puerto` | 8000 | Puerto HTTP y `ws://` |
+| `--https` | no | Servir además por HTTPS (certificado autofirmado) |
+| `--puerto-https` | 8443 | Puerto HTTPS y `wss://` |
+| `--modelo-voz` | base | Modelo de Whisper: `base` (rápido) o `small` (más preciso, más lento) |
+| `--sin-voz` | — | No cargar Whisper |
+| `--sin-modelo` | — | No cargar TensorFlow |
 
 ## Optimización conservadora de la cámara
 
@@ -190,6 +242,20 @@ Qué buscar:
   `101 Switching Protocols`.
 - Los mensajes WebSocket con el JSON de puntos clave (`websocket` como filtro).
 - **Estadísticas → Conversaciones → TCP** para ver bytes y tasa de la conexión.
+
+Con `--https`, la conexión del celular va cifrada por el puerto 8443:
+
+```
+tcp.port == 8443
+```
+
+- El *handshake* TCP y después el de **TLS**: `Client Hello` (el celular propone
+  versiones y cifrados) y `Server Hello` (el servidor elige TLS 1.3). En TLS 1.3 el
+  certificado ya viaja cifrado.
+- Después solo **`Application Data`**: el GET de la página, el WebSocket (`wss://`) y
+  el POST con el audio están ahí dentro, pero no se pueden leer. Comparar con el
+  puerto 8000, donde el JSON se ve en claro.
+- El POST de la voz se nota como una ráfaga de unos 50–100 KB del celular al servidor.
 
 ## Grabar el dataset
 
@@ -318,6 +384,13 @@ El servidor envía a todos los clientes cada seña reconocida y cada oración:
 ```json
 {"tipo": "traduccion", "sena": "HOLA", "confianza": 0.977}
 {"tipo": "oracion", "texto": "Hola, quiero ayudarte.", "senas": ["HOLA", "QUERER", "AYUDAR"]}
+```
+
+Y solo a los clientes con rol `sordo`, lo que dijo el oyente (llega por `POST /voz`;
+la respuesta al celular es `{"texto": "...", "segundos": 0.58, "camaras": 1}`):
+
+```json
+{"tipo": "voz", "texto": "Buenos días. ¿En qué le puedo ayudar?"}
 ```
 
 Reglas de las oraciones (`oraciones.py`): saludos como `HOLA`, `BUENOS_DIAS` y
