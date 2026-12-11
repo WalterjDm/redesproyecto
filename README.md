@@ -25,7 +25,8 @@ captura; solo viajan 258 números por cuadro.
 | `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
 | `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
-| `entrenar.py` | Entrena el primer clasificador LSTM y guarda modelo, etiquetas y normalización. |
+| `entrenar.py` | Entrena el clasificador LSTM: valida con sesiones que el modelo no vio, agrega copias variadas de cada seña (`--aumento`) e informa la precisión por seña. Guarda modelo, etiquetas y normalización. |
+| `caracteristicas.py` | Pasa los puntos de coordenadas de la imagen a valores relativos al cuerpo (hombros y muñecas), para que la seña se reconozca igual en cualquier parte del encuadre. Lo usan `entrenar.py` y `reconocimiento.py`. |
 | `revisar_dataset.py` | Cuenta las secuencias útiles por seña y señala las que conviene volver a grabar. |
 | `hand_detection.py` | Primera prueba de detección de manos (solo dibuja; la reemplaza `captura.py`). |
 | `hand_landmarker.task`, `pose_landmarker_lite.task` | Modelos de MediaPipe. Si faltan, se descargan solos la primera vez. |
@@ -201,7 +202,7 @@ python importar_videos.py --origen /home/walter/LESHO --salida dataset
 python revisar_dataset.py
 ```
 
-Para entrenar el primer modelo experimental:
+Para entrenar el modelo:
 
 ```bash
 python entrenar.py --epochs 40 --salida modelos
@@ -214,9 +215,9 @@ Por ejemplo, para la demo se excluye `SALUDO` y se conserva `HOLA`:
 python entrenar.py --epochs 40 --salida modelos --excluir SALUDO
 ```
 
-La precisión de validación será orientativa mientras varias ventanas provengan del
-mismo video. Antes de presentar resultados finales hay que añadir grabaciones propias
-y separar videos completos para validación.
+La validación usa sesiones completas que el modelo no ve al entrenar, así que su
+precisión se acerca más a la de una grabación nueva. Al final, `entrenar.py` lista la
+precisión de cada seña y marca las que necesitan más grabaciones.
 
 Por defecto usa ventanas separadas por 15 cuadros, guarda como máximo seis por
 video y descarta ventanas donde las manos no aparecen en al menos 70% de los

@@ -42,20 +42,30 @@ Cada secuencia de entrenamiento tiene forma `(30, 258)`:
 `entrenar.py`:
 
 - Lee `dataset/<SEÑA>/*.npy`.
-- Divide los datos en entrenamiento y validación.
+- Separa para validación sesiones completas (ventanas del mismo video o de la misma
+  grabación quedan todas del mismo lado), para no inflar el porcentaje.
+- Agrega dos copias de cada secuencia de entrenamiento con otra posición, tamaño,
+  giro y velocidad (`--aumento 2`).
+- Pasa los puntos a valores relativos al cuerpo con `caracteristicas.py`: la postura
+  centrada en los hombros y dividida entre el ancho de hombros, y cada mano como
+  forma respecto de su muñeca más la posición de la muñeca. Sin esto, el modelo
+  aprendía en qué parte de la imagen estaba la persona en cada grabación.
 - Calcula la normalización usando el conjunto de entrenamiento.
 - Entrena una red LSTM.
 - Guarda el modelo y sus metadatos en `modelos/`.
 - Usa `EarlyStopping` para detenerse cuando la validación deja de mejorar.
+- Muestra la precisión de cada seña y marca las que están por debajo de 70 %.
 
 ### Reconocimiento en tiempo real
 
 `reconocimiento.py`:
 
 - Carga el modelo, las etiquetas y la normalización.
+- Aplica la misma transformación relativa al cuerpo que el entrenamiento (un modelo
+  viejo, sin el dato `formato` en `normalizacion.npz`, sigue usando los valores crudos).
 - Mantiene una ventana deslizante de 30 cuadros.
 - Exige manos visibles.
-- Confirma una seña con predicciones repetidas.
+- Confirma una seña con el promedio de las 3 últimas predicciones.
 - Reinicia la ventana después de reconocer o cuando desaparecen las manos.
 
 `servidor.py`:
@@ -267,7 +277,7 @@ Después de agregar o eliminar secuencias:
 ```bash
 .venv/bin/python entrenar.py \
   --epochs 40 \
-  --batch-size 8 \
+  --aumento 2 \
   --salida modelos \
   --excluir SALUDO
 ```
@@ -283,8 +293,9 @@ Valores recomendados:
 60 épocas: solo si la validación todavía mejora
 ```
 
-`--batch-size 8` procesa ocho secuencias por grupo. En este dataset pequeño es un
-valor adecuado.
+`--aumento 2` agrega dos copias variadas de cada secuencia de entrenamiento; con
+`--aumento 0` se entrena solo con las originales. `--batch-size` (32 por defecto)
+procesa esa cantidad de secuencias por grupo.
 
 Subir las épocas no reemplaza la necesidad de más datos. Las épocas hacen que
 la red vuelva a ver las mismas secuencias; con 40 ya debería alcanzar convergencia
@@ -300,9 +311,9 @@ Si las señas reales se confunden, primero:
 5. probar con personas o posiciones independientes;
 6. aumentar épocas solo después de mejorar el dataset.
 
-La confirmación en tiempo real ya exige 3 predicciones consecutivas iguales
-antes de enviar una seña. Esto reduce falsas positivas, pero no corrige datos
-deficientes ni señas que realmente se parezcan en sus landmarks.
+La confirmación en tiempo real promedia las 3 últimas predicciones antes de
+enviar una seña. Esto reduce falsas positivas, pero no corrige datos deficientes
+ni señas que realmente se parezcan en sus landmarks.
 
 ### Filtro de estabilidad en vivo
 
@@ -310,7 +321,9 @@ Para reducir palabras distintas confundidas durante la cámara:
 
 - la confianza mínima pasó de 55% a 70%;
 - además de la confianza, la clase ganadora debe superar a la segunda por al menos 8%;
-- se exigen 3 predicciones consecutivas iguales;
+- se decide con el promedio de las 3 últimas predicciones (antes se exigían 3
+  predicciones idénticas seguidas y una sola duda borraba todo, por lo que muchas
+  señas bien hechas no se anunciaban);
 - se requieren manos visibles en al menos 70% de la ventana;
 - una misma seña no vuelve a anunciarse antes de 3.5 segundos;
 - las pruebas con archivos `.npy` no deben servir como única medida: deben probarse
@@ -506,7 +519,6 @@ Después de revisar el dataset y hacer las últimas grabaciones, reentrena:
 .venv/bin/python revisar_dataset.py
 .venv/bin/python entrenar.py \
   --epochs 40 \
-  --batch-size 8 \
   --salida modelos
 ```
 
@@ -518,7 +530,8 @@ Los cambios recientes también incluyen:
 - reconocimiento interno de `SIN_SENA` sin enviarla como traducción;
 - nuevas grabaciones separadas para `HOLA` y `SALUDO`;
 - más muestras propias de `CORRER` y `QUERER`;
-- confirmación de 3 predicciones consecutivas iguales;
+- confirmación con el promedio de las 3 últimas predicciones;
+- datos relativos al cuerpo, aumento de datos y validación por sesión;
 - buffer de cámara limitado y MediaPipe procesado a 480 píxeles internamente.
 
 ## 11. Próximos pasos
