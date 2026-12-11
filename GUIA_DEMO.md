@@ -11,8 +11,9 @@ Está escrita para Windows 10/11; al final hay notas para Linux.
 > QUERER, SALUDO, SI, TENER y YO), más la clase `SIN_SENA` para los movimientos que no son
 > una seña. PREGUNTA no se lee: convierte la oración en pregunta. El servidor arma **oraciones** con esas señas
 > y las envía a los clientes: se ven como **subtítulo en la ventana de la cámara** y en la
-> **página del oyente** en el celular (`/oyente`), que lee la oración en voz alta. La voz
-> del oyente convertida en subtítulos (Whisper) queda para el proyecto final. Cómo grabar el dataset de
+> **página del oyente** en el celular (`/oyente`), que lee la oración en voz alta. En la
+> otra dirección, **la voz del oyente se convierte en subtítulos** (Whisper) en la ventana
+> de la cámara: para eso la página se abre por HTTPS ([sección 6.1](#61-la-voz-del-oyente-https)). Cómo grabar el dataset de
 > señas para el modelo está en la [sección 9](#9-grabar-el-dataset-de-señas).
 
 ---
@@ -31,7 +32,9 @@ Con TensorFlow, el entorno de Python ocupa **unos 1.9 GB** por laptop: revisar q
 espacio en disco.
 
 **Todo lo de las secciones 1 a 4 se hace con internet, en casa, antes del día de la
-demo.** El día de la presentación no hace falta internet: solo la red local.
+demo.** El día de la presentación no hace falta internet: solo la red local. Eso incluye
+el modelo de voz de Whisper (~145 MB), que se descarga la primera vez que arranca
+`servidor.py` (prueba 4.1).
 
 ---
 
@@ -132,8 +135,13 @@ siguientes, unos 3 s. Hay que esperar a que diga `Servidor escuchando`:
 ```
 Cargando el modelo de señas (la primera vez puede tardar ~30 s)...
 Modelo cargado en 8.3 s — 31 señas: ADIOS, AGUA, AYUDAR, BEBER, ...
-Servidor escuchando en 0.0.0.0:8000 (TCP)
+Cargando Whisper 'base' para la voz a texto...
+Whisper 'base' cargado en 10.9 s
+Servidor escuchando en 0.0.0.0:8000 (TCP, HTTP)
 ```
+
+La primera vez, Whisper descarga su modelo (por eso esta prueba va con internet); las
+siguientes carga en ~1 s.
 
 Si en su lugar aparece `AVISO: reconocimiento de señas no disponible`, falta TensorFlow o
 la carpeta `modelos/` (ver la sección 7); el resto de la prueba funciona igual.
@@ -256,6 +264,8 @@ ping <IP de la Laptop B>
    vez). El servidor lista sus direcciones IPv4 y sugiere el comando para el cliente. **Usar la
    IP de la red de la demo**; ignorar las marcadas como VirtualBox (`192.168.56.x`) o
    autoasignadas (`169.254.x.x`).
+   Para mostrar también la **voz del oyente** hay que arrancarlo con
+   `servidor.py --https` desde el principio (sección 6.1); la demo de señas funciona igual.
 
 **Celular del oyente** (conectado a la misma red):
 
@@ -309,6 +319,42 @@ ping <IP de la Laptop B>
 
 Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 
+### 6.1 La voz del oyente (HTTPS)
+
+El celular solo deja usar el micrófono a una página servida por **HTTPS**. Por eso, para
+esta parte, el servidor se arranca con `--https`:
+
+```powershell
+.venv\Scripts\python servidor.py --https
+```
+
+Sigue escuchando HTTP en el puerto 8000 (la Laptop A se conecta igual que antes) y
+además **HTTPS en el 8443**. La primera vez crea un certificado autofirmado en la carpeta
+`certificado/` y lo anuncia en la línea `Oyente con micrófono:`.
+
+**En el celular:**
+
+1. Abrir `https://<IP de la Laptop B>:8443/oyente` (con **https** y el puerto **8443**).
+2. Aparece la advertencia *"La conexión no es privada"*: es normal, el certificado lo
+   firmó la propia laptop y no una autoridad conocida. Aceptarla **una vez**:
+   - Chrome (Android): **Configuración avanzada → Acceder a <IP> (sitio no seguro)**.
+   - Safari (iPhone): **Mostrar detalles → visitar este sitio web → Visitar sitio web**.
+   Si la Laptop B cambia de IP, el servidor crea otro certificado y hay que aceptarlo de nuevo.
+3. Tocar **Activar voz** como antes.
+4. Tocar **Tocar para hablar** y permitir el micrófono cuando el navegador lo pida.
+   Hablar y volver a tocar el botón (se corta solo a los 30 s).
+5. En la página aparece lo que se dijo y *"Enviado a la cámara"*; en la **ventana de la
+   cámara de la Laptop A** aparece en amarillo, como `Oyente: ...`, encima del subtítulo
+   propio, durante 8 segundos. La consola del servidor muestra la transcripción y cuánto
+   tardó (`transcripción 0.58 s`).
+
+**Wireshark** (filtro `tcp.port == 8443`): la conexión del celular empieza con el
+*handshake* TCP y después el de **TLS** (`Client Hello`, `Server Hello`, TLS 1.3); de ahí
+en adelante todo es **`Application Data`**: la página, el WebSocket y el audio de la voz
+viajan cifrados y no se pueden leer, a diferencia del JSON del puerto 8000. El audio se
+nota como una ráfaga de unos 50–100 KB del celular a la Laptop B. Para verlo junto con lo
+anterior: `tcp.port == 8000 || tcp.port == 8443`.
+
 ---
 
 ## 7. Problemas frecuentes
@@ -332,6 +378,12 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 | El celular no abre `/oyente` | Está en otra red, o el firewall bloquea Python | Conectarlo al mismo punto de acceso que las laptops; misma solución de firewall que arriba |
 | La página del oyente dice `Sin conexión — reintentando…` | Servidor apagado, o la pantalla del celular se bloqueó | Revisar el servidor; al desbloquear, la página se reconecta sola en ~2 s |
 | No se escucha la voz en el celular | No se tocó **Activar voz**, volumen bajo o modo silencio | Tocar **Activar voz** (los navegadores no dejan hablar a una página hasta que el usuario la toca), subir el volumen y quitar el modo silencio |
+| El botón del micrófono dice *"El micrófono solo funciona por HTTPS"* | La página se abrió por `http://...:8000` | Arrancar el servidor con `--https` y abrir `https://<IP>:8443/oyente` (sección 6.1) |
+| El celular no abre `https://...:8443` | Servidor sin `--https`, o el firewall no permite el puerto 8443 | Revisar que el servidor muestre la línea `Oyente con micrófono:`; permitir Python en redes privadas (la regla de `python.exe` cubre los dos puertos) |
+| *"No se pudo usar el micrófono: Permission denied"* | Se negó el permiso del micrófono | En el candado/ícono junto a la dirección, permitir el micrófono para el sitio y recargar |
+| *"La voz a texto no está activa en el servidor"* o `AVISO: voz a texto no disponible` | Falta `faster-whisper`, o no se descargó el modelo de Whisper | Reinstalar `requirements.txt` (sección 3) y arrancar el servidor una vez **con internet** |
+| `AVISO: no se puede activar HTTPS: falta la librería cryptography` | Entorno instalado antes de este cambio | Reinstalar `requirements.txt` (sección 3) |
+| *"Transcrito ..., pero no hay ninguna cámara conectada"* | `captura.py` no está corriendo o no está conectado | Iniciar o revisar la Laptop A |
 | El servidor reporta menos de 30 cuadros/s | Posiblemente poca luz (muchas cámaras alargan la exposición y bajan su tasa) o una laptop lenta | Mejorar la iluminación; si no basta, enviar a 15 con `--fps 15` |
 
 ---
@@ -352,6 +404,8 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 
 - [ ] Prueba completa por el punto de acceso del celular (secciones 5 y 6), con la
       página del oyente abierta en el celular y la voz funcionando
+- [ ] Voz del oyente (sección 6.1): certificado aceptado en el celular, micrófono
+      permitido y el subtítulo `Oyente:` visible en la Laptop A
 
 **15 minutos antes de presentar:**
 
@@ -360,7 +414,7 @@ Para cerrar: `Esc` en la ventana de la cámara y `Ctrl+C` en el servidor.
 - [ ] `ipconfig` en la Laptop B: anotar su IP
 - [ ] Cerrar Zoom, Teams, Cámara y cualquier `captura.py` viejo
 - [ ] Wireshark abierto con el filtro listo
-- [ ] Celular del oyente: `/oyente` abierto, **Activar voz** tocado y volumen arriba
+- [ ] Celular del oyente: `https://<IP>:8443/oyente` abierto, **Activar voz** tocado y volumen arriba
 
 ---
 
