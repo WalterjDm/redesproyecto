@@ -1,11 +1,13 @@
-"""Cliente de captura — estación del usuario sordo (Avance #1).
+"""Cliente de captura — estación del usuario sordo.
 
 Abre la cámara, extrae los puntos clave de cada cuadro con MediaPipe y los envía
 al servidor por WebSocket (sobre TCP). La imagen nunca sale de esta computadora:
 solo viajan los 258 números de cada cuadro.
 
 El envío corre en un hilo aparte para que la cámara no se congele si la red se
-pone lenta. Si se pierde la conexión, el hilo reintenta cada 2 segundos.
+pone lenta. Si se pierde la conexión, el hilo reintenta cada 2 segundos. Otro hilo
+recibe lo que manda el servidor: los ack (para el RTT), la seña reconocida y la
+oración, que se muestran como subtítulo abajo de la imagen y en la consola.
 
 Uso:
     python captura.py --servidor 192.168.1.10
@@ -41,6 +43,11 @@ class Emisor(threading.Thread):
         self.conectado = False
         self.rtt_ms: float | None = None
         self.descartados = 0
+        # Momento de envío de los cuadros que piden ack, para calcular el RTT al llegar.
+        self._envios_ack: dict[int, float] = {}
+        # Lo último que mandó el servidor, para mostrarlo como subtítulo.
+        self.ultima_sena: tuple[str, float, float] | None = None   # (seña, confianza, t)
+        self.ultima_oracion: tuple[str, float] | None = None       # (texto, t)
 
     def encolar(self, mensaje: dict) -> None:
         try:
@@ -64,7 +71,13 @@ class Emisor(threading.Thread):
                     # una seña de hace 2 s no sirve en tiempo real, así que se descartan.
                     while not self.cola.empty():
                         self.cola.get_nowait()
+                    self._envios_ack.clear()
                     self.conectado = True
+                    # Un hilo lee todo lo que manda el servidor (acks, señas, oraciones)
+                    # mientras este hilo envía. Antes solo se leía el ack de cada 30
+                    # cuadros y cualquier otro mensaje se perdía.
+                    receptor = threading.Thread(target=self._recibir, args=(ws,), daemon=True)
+                    receptor.start()
                     self._enviar(ws)
             except (OSError, TimeoutError, WebSocketException) as error:
                 if self.conectado:
@@ -81,21 +94,32 @@ class Emisor(threading.Thread):
                 mensaje = self.cola.get(timeout=0.5)
             except queue.Empty:
                 continue
-            ws.send(json.dumps(mensaje, separators=(",", ":")))
             if mensaje["seq"] % ACK_CADA == 0:
-                # El servidor responde un ack a este cuadro: se espera aquí mismo para
-                # que el RTT no incluya el tiempo hasta el siguiente cuadro (~33 ms).
-                # perf_counter: en Windows time.monotonic() solo avanza cada ~15.6 ms.
-                inicio = time.perf_counter()
-                limite = inicio + 1.0
-                while time.perf_counter() < limite:
-                    try:
-                        respuesta = json.loads(ws.recv(timeout=limite - time.perf_counter()))
-                    except TimeoutError:
-                        break
-                    if respuesta.get("tipo") == "ack" and respuesta.get("seq") == mensaje["seq"]:
-                        self.rtt_ms = (time.perf_counter() - inicio) * 1000
-                        break
+                # Se anota el momento justo antes de enviar; el hilo receptor calcula el
+                # RTT al llegar el ack. perf_counter: en Windows time.monotonic() solo
+                # avanza cada ~15.6 ms.
+                self._envios_ack[mensaje["seq"]] = time.perf_counter()
+            ws.send(json.dumps(mensaje, separators=(",", ":")))
+
+    def _recibir(self, ws) -> None:
+        try:
+            for texto in ws:
+                ahora = time.perf_counter()
+                respuesta = json.loads(texto)
+                tipo = respuesta.get("tipo")
+                if tipo == "ack":
+                    enviado = self._envios_ack.pop(respuesta.get("seq"), None)
+                    if enviado is not None:
+                        self.rtt_ms = (ahora - enviado) * 1000
+                elif tipo == "traduccion":
+                    self.ultima_sena = (respuesta["sena"], respuesta.get("confianza", 0.0), ahora)
+                    print(f"Seña: {respuesta['sena']} ({respuesta.get('confianza', 0):.0%})")
+                elif tipo == "oracion":
+                    self.ultima_oracion = (respuesta["texto"], ahora)
+                    print(f"Oración: {respuesta['texto']}")
+        except (WebSocketException, OSError, json.JSONDecodeError, KeyError):
+            # Al cerrarse la conexión, el hilo emisor se entera por su lado y reconecta.
+            pass
 
     def detener(self) -> None:
         self.activo = False
@@ -137,6 +161,46 @@ def bucle_simulado(emisor: Emisor, fps: float, duracion: float | None) -> None:
         pass
 
 
+SUBTITULO_ORACION_S = 6.0  # cuánto se ve la oración en pantalla
+SUBTITULO_SENA_S = 3.0     # cuánto se ve la última seña si no hay oración nueva
+
+
+def texto_subtitulo(emisor: Emisor, ahora: float) -> tuple[str, str] | None:
+    """Qué mostrar abajo de la imagen: (etiqueta, texto), o None si no hay nada reciente.
+    La oración tiene prioridad sobre la seña suelta."""
+    if emisor.ultima_oracion and ahora - emisor.ultima_oracion[1] < SUBTITULO_ORACION_S:
+        return "Oración", emisor.ultima_oracion[0]
+    if emisor.ultima_sena and ahora - emisor.ultima_sena[2] < SUBTITULO_SENA_S:
+        sena, confianza, _ = emisor.ultima_sena
+        return "Seña", f"{sena.replace('_', ' ')} ({confianza:.0%})"
+    return None
+
+
+def dibujar_subtitulo(cuadro, etiqueta: str, texto: str) -> None:
+    """Franja oscura semitransparente abajo, con el texto en blanco (como un subtítulo).
+    OpenCV 5 trae una fuente Unicode integrada: dibuja tildes, eñes y signos de apertura."""
+    import cv2
+
+    alto, ancho = cuadro.shape[:2]
+    escala, grosor = 0.8, 2
+    lineas: list[str] = []
+    for palabra in f"{etiqueta}: {texto}".split():
+        prueba = f"{lineas[-1]} {palabra}" if lineas else palabra
+        (w, _), _ = cv2.getTextSize(prueba, cv2.FONT_HERSHEY_SIMPLEX, escala, grosor)
+        if lineas and w <= ancho - 30:
+            lineas[-1] = prueba
+        else:
+            lineas.append(palabra)
+    alto_linea = 32
+    y0 = alto - 20 - alto_linea * len(lineas)
+    franja = cuadro.copy()
+    cv2.rectangle(franja, (0, y0 - 12), (ancho, alto), (0, 0, 0), -1)
+    cv2.addWeighted(franja, 0.6, cuadro, 0.4, 0, dst=cuadro)
+    for i, linea in enumerate(lineas):
+        cv2.putText(cuadro, linea, (15, y0 + alto_linea * i + 22), cv2.FONT_HERSHEY_SIMPLEX,
+                    escala, (255, 255, 255), grosor, cv2.LINE_AA)
+
+
 def bucle_camara(emisor: Emisor, fps: float, indice: int) -> None:
     # extractor va antes que cv2: define la variable que acelera la cámara en Windows.
     from extractor import Extractor, abrir_camara, dibujar, leer_cuadro
@@ -173,6 +237,9 @@ def bucle_camara(emisor: Emisor, fps: float, indice: int) -> None:
             cv2.putText(cuadro, f"{estado} | seq {seq} | RTT {rtt} | manos {manos}",
                         (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
                         (0, 200, 0) if emisor.conectado else (0, 0, 255), 2)
+            subtitulo = texto_subtitulo(emisor, time.perf_counter())
+            if subtitulo:
+                dibujar_subtitulo(cuadro, *subtitulo)
             cv2.imshow("Captura - interprete de senas", cuadro)
             if cv2.waitKey(1) & 0xFF == 27:
                 break

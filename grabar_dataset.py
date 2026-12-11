@@ -32,7 +32,7 @@ CARPETA_DATASET = Path(__file__).resolve().parent / "dataset"
 def normalizar_sena(nombre: str) -> str:
     """'baño' → 'BANO', 'por favor' → 'POR_FAVOR'. El nombre es una carpeta que viaja
     por Git entre Windows y Linux: sin tildes, eñes ni espacios se evitan problemas de
-    codificación, y OpenCV tampoco puede escribir esos caracteres en la ventana."""
+    codificación en los nombres de archivo."""
     sin_tildes = unicodedata.normalize("NFKD", nombre.strip().upper())
     sin_tildes = "".join(c for c in sin_tildes if not unicodedata.combining(c))
     limpio = re.sub(r"[^A-Z0-9]+", "_", sin_tildes).strip("_")

@@ -3,11 +3,12 @@
 Todo lo necesario para presentar la demo **partiendo de dos laptops sin nada instalado**.
 Está escrita para Windows 10/11; al final hay notas para Linux.
 
-> **Estado de la demo (9 nov 2026):** muestra la captura de puntos clave con la cámara,
+> **Estado de la demo (17 nov 2026):** muestra la captura de puntos clave con la cámara,
 > su envío por la red local cliente–servidor, el análisis del tráfico con Wireshark y el
 > **reconocimiento de 8 señas** con el modelo LSTM (AYUDAR, BUENOS_DIAS, CAMINAR, CORRER,
-> ENFERMO_ENFERMA, HABLAR, HOLA y QUERER), que por ahora se ve **en la consola del
-> servidor**. La voz y la página del oyente se agregan en las siguientes etapas:
+> ENFERMO_ENFERMA, HABLAR, HOLA y QUERER). El servidor arma **oraciones** con esas señas
+> y las envía a los clientes: se ven como **subtítulo en la ventana de la cámara**. La voz y
+> la página del oyente se agregan en las siguientes etapas:
 > **actualizar esta guía cuando entren**. Cómo grabar el dataset de
 > señas para el modelo está en la [sección 9](#9-grabar-el-dataset-de-señas).
 
@@ -261,11 +262,13 @@ ping <IP de la Laptop B>
    .venv\Scripts\python captura.py --servidor <IP de la Laptop B>
    ```
 5. Hacer señas frente a la cámara: se ven los puntos dibujados y el estado `CONECTADO`,
-   con el número de secuencia y el RTT. Al hacer una seña del vocabulario (por ejemplo
-   HOLA o QUERER), **la consola del servidor** muestra:
-   ```
-   Seña detectada: HOLA | confianza: 97.7%
-   ```
+   con el número de secuencia y el RTT. Hacer una oración, por ejemplo **HOLA, QUERER,
+   AYUDAR**, con las manos abajo un momento entre seña y seña, y al final **bajar las
+   manos ~1 segundo**:
+   - abajo de la imagen aparece cada seña como subtítulo y luego la oración,
+     *"Hola, quiero ayuda."*;
+   - la consola del servidor muestra `Seña detectada: ...` y `Oración: ...`.
+
    El modelo solo conoce sus 8 señas: un gesto fuera del vocabulario puede salir como
    alguna de ellas.
 
@@ -276,7 +279,8 @@ ping <IP de la Laptop B>
    - La petición `GET /ws` con `Upgrade: websocket` y la respuesta
      **`101 Switching Protocols`**.
    - Los mensajes WebSocket con el JSON de puntos clave (filtro `websocket`; clic en un
-     paquete → panel inferior).
+     paquete → panel inferior), y en sentido contrario, del servidor al cliente, los
+     mensajes `traduccion` y `oracion`.
    - **Estadísticas → Conversaciones → TCP:** bytes y tasa de la conexión, para comparar
      con lo que reporta el servidor (~400–450 kbps a 30 cuadros/s).
 7. **Página de estado:** en el navegador de la Laptop B o del celular, abrir

@@ -3,6 +3,11 @@
 Escucha HTTP y WebSocket en el mismo puerto TCP. Recibe puntos clave, mide la comunicación y clasifica ventanas de 30 cuadros
 con el modelo guardado en modelos/.
 
+Cada seña reconocida se envía a todos los clientes conectados:
+    {"tipo": "traduccion", "sena": "HOLA", "confianza": 0.97}
+y cuando el usuario baja las manos (~1 s) se arma la oración con oraciones.py:
+    {"tipo": "oracion", "texto": "Hola, quiero ayuda.", "senas": ["HOLA", "QUERER", "AYUDAR"]}
+
 Por cada cliente lleva:
   - cuadros recibidos y cuadros por segundo,
   - bytes recibidos y tasa en kbps (solo la carga útil JSON, sin cabeceras),
@@ -37,6 +42,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from oraciones import Acumulador
 from reconocimiento import Reconocedor, VentanaSena
 
 ACK_CADA = 30          # cuadros entre cada ack
@@ -169,6 +175,24 @@ def registrar_cuadro(est: dict, seq: int, tam: int) -> None:
         est["ventana_bytes"] = 0
 
 
+async def enviar(est: dict, mensaje: dict) -> None:
+    """Envía un mensaje JSON a un cliente. El candado evita que dos envíos al mismo
+    cliente se mezclen: el ack lo manda su propia conexión, pero las traducciones
+    pueden salir de la conexión de otro cliente."""
+    async with est["envio_lock"]:
+        await est["ws"].send_text(json.dumps(mensaje, ensure_ascii=False))
+
+
+async def difundir(mensaje: dict) -> None:
+    """Envía el mensaje a todos los clientes conectados (captura y, después, oyente).
+    Si un cliente se desconectó a medias, se lo salta: su propia conexión lo limpia."""
+    for est in list(clientes.values()):
+        try:
+            await enviar(est, mensaje)
+        except Exception as error:  # cliente que se fue mientras se le enviaba
+            print(f"No se pudo enviar a {est['nombre']}: {error}")
+
+
 @app.websocket("/ws")
 async def conexion(ws: WebSocket):
     await ws.accept()
@@ -188,9 +212,12 @@ async def conexion(ws: WebSocket):
         # El modelo ya está cargado desde el arranque; si no hay modelo, solo se mide la red.
         est["ventana"] = VentanaSena(reconocedor) if reconocedor is not None else None
         est["inferencia_lock"] = asyncio.Lock()
+        est["ws"] = ws
+        est["envio_lock"] = asyncio.Lock()
+        est["acumulador"] = Acumulador()
         clientes[clave] = est
         print(f"Registrado: {est['nombre']} (rol {est['rol']}) desde {origen}")
-        await ws.send_text(json.dumps({"tipo": "bienvenida", "servidor": socket.gethostname()}))
+        await enviar(est, {"tipo": "bienvenida", "servidor": socket.gethostname()})
 
         while True:
             texto = await ws.receive_text()
@@ -208,11 +235,21 @@ async def conexion(ws: WebSocket):
                 # la inferencia reduzca la recepción de cuadros del WebSocket.
                 async with est["inferencia_lock"]:
                     resultado = await asyncio.to_thread(est["ventana"].agregar, vector)
+                ahora = time.monotonic()
                 if resultado is not None:
                     sena, confianza = resultado
                     print(f"Seña detectada: {sena} | confianza: {confianza:.1%}")
+                    est["acumulador"].agregar_sena(sena, ahora)
+                    await difundir({"tipo": "traduccion", "sena": sena,
+                                    "confianza": round(confianza, 3)})
+                # Las columnas 132 en adelante son las dos manos: todo en cero = no se ven.
+                cierre = est["acumulador"].actualizar(bool(vector[132:].any()), ahora)
+                if cierre is not None:
+                    oracion, senas = cierre
+                    print(f"Oración: {oracion}  ({' + '.join(senas)})")
+                    await difundir({"tipo": "oracion", "texto": oracion, "senas": senas})
             if seq % ACK_CADA == 0:
-                await ws.send_text(json.dumps({"tipo": "ack", "seq": seq, "t": mensaje["t"]}))
+                await enviar(est, {"tipo": "ack", "seq": seq, "t": mensaje["t"]})
     except WebSocketDisconnect:
         pass
     except (json.JSONDecodeError, KeyError, ValueError, RuntimeError) as error:
