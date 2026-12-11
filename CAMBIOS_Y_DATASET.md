@@ -44,6 +44,9 @@ Cada secuencia de entrenamiento tiene forma `(30, 258)`:
 - Lee `dataset/<SEÑA>/*.npy`.
 - Separa para validación sesiones completas (ventanas del mismo video o de la misma
   grabación quedan todas del mismo lado), para no inflar el porcentaje.
+- Agrega una copia en espejo de cada secuencia (izquierda y derecha intercambiadas),
+  para reconocer la seña hecha con cualquiera de las dos manos y con cámaras que
+  entregan la imagen ya volteada. `--sin-espejo` la desactiva.
 - Agrega dos copias de cada secuencia de entrenamiento con otra posición, tamaño,
   giro y velocidad (`--aumento 2`).
 - Pasa los puntos a valores relativos al cuerpo con `caracteristicas.py`: la postura

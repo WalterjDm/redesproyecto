@@ -106,6 +106,39 @@ def aumentar(ventanas: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return x
 
 
+# Pares izquierda/derecha de los 33 puntos de postura de MediaPipe (ojos, orejas, boca,
+# hombros, codos, muñecas, dedos, caderas, rodillas, tobillos, talones, pies).
+PARES_POSTURA = [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16),
+                 (17, 18), (19, 20), (21, 22), (23, 24), (25, 26), (27, 28), (29, 30),
+                 (31, 32)]
+
+
+def espejo(ventanas: np.ndarray) -> np.ndarray:
+    """La misma seña vista en espejo: x -> 1 - x e izquierda y derecha intercambiadas.
+
+    Con estas copias el modelo reconoce la seña hecha con cualquiera de las dos manos
+    y con cámaras que entregan la imagen ya volteada. Se aplica a los 258 valores
+    crudos, antes de transformar().
+    """
+    x = np.array(ventanas, dtype=np.float32, copy=True)
+    n = len(x)
+    postura = x[:, :, :N_POSTURA].reshape(n, CUADROS, 33, 4)
+    visible = np.any(postura[..., :3] != 0, axis=-1)
+    postura[..., 0] = np.where(visible, 1 - postura[..., 0], 0)
+    orden = list(range(33))
+    for izq, der in PARES_POSTURA:
+        orden[izq], orden[der] = der, izq
+    postura = postura[:, :, orden]
+    manos = []
+    for inicio in (N_POSTURA, N_POSTURA + N_MANO):
+        mano = x[:, :, inicio:inicio + N_MANO].reshape(n, CUADROS, 21, 3).copy()
+        presente = np.any(mano != 0, axis=-1)
+        mano[..., 0] = np.where(presente, 1 - mano[..., 0], 0)
+        manos.append(mano.reshape(n, CUADROS, -1))
+    # La mano izquierda pasa a ser la derecha y viceversa.
+    return np.concatenate([postura.reshape(n, CUADROS, -1), manos[1], manos[0]], axis=-1)
+
+
 def sesiones(ventanas: list[np.ndarray], tolerancia: float = 0.06) -> list[int]:
     """Numera las grabaciones de una misma sesión dentro de una seña.
 

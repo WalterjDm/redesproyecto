@@ -25,7 +25,7 @@ captura; solo viajan 258 números por cuadro.
 | `oyente.html` | Página del oyente para el celular (`http://<IP>:8000/oyente`): muestra la oración en grande, las señas de la oración en curso y las anteriores, y lee la oración en voz alta con la voz del navegador. |
 | `grabar_dataset.py` | Graba señas durante una duración configurable y las remuestrea a 30 cuadros en `dataset/<SEÑA>/NNN.npy` para entrenar el modelo. |
 | `importar_videos.py` | Convierte videos externos, una seña por video, a secuencias de landmarks para el dataset. |
-| `entrenar.py` | Entrena el clasificador LSTM: valida con sesiones que el modelo no vio, agrega copias variadas de cada seña (`--aumento`) e informa la precisión por seña. Guarda modelo, etiquetas y normalización. |
+| `entrenar.py` | Entrena el clasificador LSTM: valida con sesiones que el modelo no vio, agrega copias en espejo (la seña con la otra mano) y copias variadas de cada seña (`--aumento`) e informa la precisión por seña. Guarda modelo, etiquetas y normalización. |
 | `caracteristicas.py` | Pasa los puntos de coordenadas de la imagen a valores relativos al cuerpo (hombros y muñecas), para que la seña se reconozca igual en cualquier parte del encuadre. Lo usan `entrenar.py` y `reconocimiento.py`. |
 | `revisar_dataset.py` | Cuenta las secuencias útiles por seña y señala las que conviene volver a grabar. |
 | `hand_detection.py` | Primera prueba de detección de manos (solo dibuja; la reemplaza `captura.py`). |

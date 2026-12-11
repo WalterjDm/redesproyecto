@@ -4,8 +4,9 @@ Cada archivo ``dataset/<SEÑA>/*.npy`` debe tener forma (30, 258). El programa:
 
 1. separa para validación sesiones completas que el modelo no ve al entrenar
    (no ventanas sueltas del mismo video, que inflaban el porcentaje);
-2. agrega copias del entrenamiento con otra posición, tamaño, giro y velocidad
-   (``--aumento``), para que el modelo no dependa del encuadre;
+2. agrega copias en espejo (la seña con la otra mano) y copias con otra posición,
+   tamaño, giro y velocidad (``--aumento``), para que el modelo no dependa de la mano
+   ni del encuadre;
 3. pasa las coordenadas a valores relativos al cuerpo (caracteristicas.py);
 4. normaliza usando solo el entrenamiento y guarda todo lo que necesita
    reconocimiento.py.
@@ -13,6 +14,12 @@ Cada archivo ``dataset/<SEÑA>/*.npy`` debe tener forma (30, 258). El programa:
 Uso:
     python entrenar.py
     python entrenar.py --dataset dataset --epochs 40 --aumento 2 --salida modelos
+
+Para el modelo que se usa en la demo, primero se entrena con validación para elegir
+el número de épocas y después se entrena con TODAS las grabaciones:
+    python entrenar.py --sin-validacion --epochs 12
+Así el modelo aprende también de las sesiones que la validación dejaba afuera (por
+ejemplo, las grabaciones de la persona que va a hacer las señas).
 """
 
 import argparse
@@ -22,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from caracteristicas import FORMATO, aumentar, sesiones, transformar
+from caracteristicas import FORMATO, aumentar, espejo, sesiones, transformar
 
 FORMA = (30, 258)
 
@@ -105,6 +112,10 @@ def main() -> None:
     parser.add_argument("--validacion", type=float, default=0.2)
     parser.add_argument("--aumento", type=int, default=2,
                         help="Copias variadas de cada secuencia de entrenamiento (0 = ninguna)")
+    parser.add_argument("--sin-espejo", action="store_true",
+                        help="No agregar copias en espejo (seña hecha con la otra mano)")
+    parser.add_argument("--sin-validacion", action="store_true",
+                        help="Entrenar con todas las grabaciones y --epochs fijas (modelo final)")
     parser.add_argument("--semilla", type=int, default=42)
     parser.add_argument("--excluir", nargs="*", default=[],
                         help="Etiquetas que no se incluirán, por ejemplo SALUDO")
@@ -125,8 +136,16 @@ def main() -> None:
     x_train, y_train, x_val, y_val, senas = cargar_dataset(
         args.dataset, args.validacion, args.semilla, excluir
     )
+    if args.sin_validacion:
+        x_train = np.concatenate([x_train, x_val])
+        y_train = np.concatenate([y_train, y_val])
     print(f"Señas: {', '.join(senas)}")
     print(f"Entrenamiento: {len(x_train)} | validación: {len(x_val)} (sesiones no vistas)")
+
+    if not args.sin_espejo:
+        x_train = np.concatenate([x_train, espejo(x_train)])
+        y_train = np.concatenate([y_train, y_train])
+        print(f"Con copias en espejo: {len(x_train)} secuencias de entrenamiento")
 
     if args.aumento:
         rng = np.random.default_rng(args.semilla)
@@ -156,7 +175,7 @@ def main() -> None:
     modelo = construir_modelo(x_train.shape[-1], len(senas))
     args.salida.mkdir(parents=True, exist_ok=True)
     mejor = args.salida / "mejor_modelo.keras"
-    callbacks = [
+    callbacks = [] if args.sin_validacion else [
         keras.callbacks.EarlyStopping(
             monitor="val_accuracy", patience=10, restore_best_weights=True
         ),
@@ -175,6 +194,8 @@ def main() -> None:
         verbose=2,
     )
     modelo.save(args.salida / "modelo_final.keras")
+    if args.sin_validacion:
+        modelo.save(mejor)
     (args.salida / "etiquetas.json").write_text(
         json.dumps(senas, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -182,6 +203,9 @@ def main() -> None:
              formato=np.array(FORMATO))
     np.save(args.salida / "historial.npy", historial.history, allow_pickle=True)
 
+    if args.sin_validacion:
+        print("\nEntrenado con todas las grabaciones: la validación de abajo ya no es "
+              "independiente (esas sesiones también se usaron para entrenar).")
     perdida, precision = modelo.evaluate(x_val, y_val, verbose=0)
     print(f"\nValidación final (sesiones no vistas): precisión={precision:.1%}, "
           f"pérdida={perdida:.4f}")
